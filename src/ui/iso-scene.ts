@@ -114,7 +114,7 @@ export function mount(root: HTMLElement): void {
     class: 'iso-bar',
     role: 'progressbar',
     'aria-valuemin': 0,
-    'aria-valuemax': STAGES.length,
+    'aria-valuemax': 100,
   }, [fill]);
 
   let step = 0;
@@ -149,6 +149,13 @@ export function mount(root: HTMLElement): void {
     return (step + Math.min(spent / theme.iso.stageMs, 1)) / STAGES.length;
   }
 
+  /** The bar and the figure a screen reader is given, kept to one number. */
+  function showProgress(): void {
+    const ratio = progress();
+    setBar(bar, ratio);
+    setAttr(bar, 'aria-valuenow', String(Math.round(ratio * 100)));
+  }
+
   function advance(): void {
     // Handover wraps straight back to the foundation, pause or no pause.
     step = step === STAGES.length - 1 ? 0 : step + 1;
@@ -156,14 +163,12 @@ export function mount(root: HTMLElement): void {
     resting = false;
     layers.show(step);
     label();
-    setBar(bar, progress());
-    setAttr(bar, 'aria-valuenow', String(step));
+    showProgress();
   }
 
   layers.show(step);
   label();
-  setBar(bar, progress());
-  setAttr(bar, 'aria-valuenow', String(step));
+  showProgress();
 
   let last = 0;
   function frame(now: number): void {
@@ -183,7 +188,7 @@ export function mount(root: HTMLElement): void {
       }
     }
 
-    setBar(bar, progress());
+    showProgress();
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

@@ -38,7 +38,7 @@ button{font:inherit;color:inherit}
 .iso-scene{
   flex:0 0 ${i.scenePercent}%;
   position:relative;overflow:hidden;
-  background:linear-gradient(180deg,${i.skyTop} 0%,${i.skyMid} 58%,${i.skyHorizon} 100%);
+  background:linear-gradient(180deg,${i.skyTop},${i.skyMid} ${i.skyMidStop}%,${i.skyHorizon});
 }
 
 /* Every layer is this same box, so anything a later order draws on the lot -
@@ -97,7 +97,7 @@ button{font:inherit;color:inherit}
   font-weight:600;cursor:pointer;
   transition:transform ${theme.motion.pressMs}ms ${easing.out};
 }
-.iso-next:active{transform:scale(.98)}
+.iso-next:active{transform:scale(${i.buttonPressScale})}
 
 @media (prefers-reduced-motion:reduce){
   .iso-art,.iso-bar-fill,.iso-next{transition-duration:0s}

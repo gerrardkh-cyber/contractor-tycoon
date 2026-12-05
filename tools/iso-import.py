@@ -337,18 +337,11 @@ def align_to(image: Image.Image, lot: Lot, reference: Lot) -> tuple[Image.Image,
     return moved, shift
 
 
-def premultiplied(image: Image.Image) -> Image.Image:
-    """Resampling blends neighbours; without this the cleared magenta creeps back."""
-    a = np.asarray(image).astype(np.float32)
-    a[:, :, :3] *= a[:, :, 3:4] / 255.0
-    return Image.fromarray(a.astype(np.uint8), 'RGBA')
-
-
-def straightened(image: Image.Image) -> Image.Image:
-    a = np.asarray(image).astype(np.float32)
-    alpha = a[:, :, 3:4] / 255.0
-    a[:, :, :3] = np.clip(np.divide(a[:, :, :3], np.maximum(alpha, 1e-3)), 0, 255)
-    return Image.fromarray(a.astype(np.uint8), 'RGBA')
+# Pillow resamples RGBA with the alpha weighed in, both in transform() and in
+# resize(): the colour under a transparent pixel is not mixed into its
+# neighbours, so the cleared magenta cannot creep back. Premultiplying by hand
+# first would apply the weighting twice and blow the faintest edge pixels out
+# to white, which against a blue sky reads as a halo.
 
 
 # ---------------------------------------------------------------------------
@@ -413,7 +406,7 @@ def main() -> int:
 
     aligned: list[tuple[Path, Image.Image, dict[str, float], dict[str, float]]] = []
     for path, image, lot, stats in keyed:
-        moved, shift = align_to(premultiplied(image), lot, reference_lot)
+        moved, shift = align_to(image, lot, reference_lot)
         aligned.append((path, moved, shift, stats))
         print(f'  {path.name}: scale x{shift["scale"]:.4f}, '
               f'dx {shift["dx"]:+.1f}px, dy {shift["dy"]:+.1f}px')
@@ -440,9 +433,7 @@ def main() -> int:
 
     budget = args.budget_kb * 1024
     for path, image, shift, stats in aligned:
-        final = straightened(
-            image.crop(crop).resize((args.width, height), Image.LANCZOS)
-        )
+        final = image.crop(crop).resize((args.width, height), Image.LANCZOS)
         target = out / f'{stage_order(path)[0]}.webp'
         size, quality = save_within_budget(final, target, budget, args.quality)
         print(f'  {target.name}: {size / 1024:.0f} KB at quality {quality}')

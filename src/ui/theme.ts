@@ -276,6 +276,8 @@ const iso = {
   skyTop: '#5f93bd',
   skyMid: '#8fbcd9',
   skyHorizon: '#cfe3ef',
+  /** Where the sky's middle tone sits, as a share of the band. */
+  skyMidStop: 58,
 
   /** The two bands, as a share of the screen's height. */
   scenePercent: 60,
@@ -293,6 +295,8 @@ const iso = {
   barHeight: 10,
   buttonHeight: 48,
   buttonPadX: 18,
+  /** How far the button sinks under a finger. */
+  buttonPressScale: 0.98,
 } as const;
 
 /**

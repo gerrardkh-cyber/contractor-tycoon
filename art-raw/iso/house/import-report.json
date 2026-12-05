@@ -20,7 +20,7 @@
     {
       "source": "1_foundation.png",
       "file": "1.webp",
-      "bytes": 325484,
+      "bytes": 322068,
       "quality": 86,
       "scale": 0.99893,
       "dx": 1.1,
@@ -36,7 +36,7 @@
     {
       "source": "2_frame.png",
       "file": "2.webp",
-      "bytes": 423148,
+      "bytes": 415578,
       "quality": 86,
       "scale": 0.99947,
       "dx": 1.0,
@@ -52,7 +52,7 @@
     {
       "source": "3_dryin.png",
       "file": "3.webp",
-      "bytes": 316884,
+      "bytes": 310828,
       "quality": 86,
       "scale": 1.00027,
       "dx": 0.5,
@@ -68,7 +68,7 @@
     {
       "source": "4_exterior.png",
       "file": "4.webp",
-      "bytes": 377614,
+      "bytes": 372566,
       "quality": 86,
       "scale": 1.0,
       "dx": 0.0,
@@ -84,7 +84,7 @@
     {
       "source": "5_complete.png",
       "file": "5.webp",
-      "bytes": 412572,
+      "bytes": 408198,
       "quality": 86,
       "scale": 1.0,
       "dx": 0.0,
