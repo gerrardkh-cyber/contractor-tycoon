@@ -336,4 +336,18 @@ export const ko: StringTable = {
     minutesSeconds: (m: number, s: number) => `${m}분 ${s}초`,
     hoursMinutes: (h: number, m: number) => `${h}시간 ${m}분`,
   },
+
+  iso: {
+    title: '주택 현장',
+    stageCount: (step: number, total: number) => `${step}/${total}`,
+    stages: {
+      foundation: '기초',
+      framing: '골조',
+      dryIn: '지붕·외벽 덮기',
+      exterior: '외장·창호',
+      complete: '준공',
+    },
+    progress: '공정 진행',
+    next: '다음 단계',
+  },
 };

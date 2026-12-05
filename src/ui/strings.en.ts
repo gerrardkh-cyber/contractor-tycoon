@@ -333,6 +333,21 @@ export const strings = {
     minutesSeconds: (m: number, s: number) => `${m}m ${s}s`,
     hoursMinutes: (h: number, m: number) => `${h}h ${m}m`,
   },
+
+  /** Order 012: the isometric site screen, one house built in five stages. */
+  iso: {
+    title: 'House site',
+    stageCount: (step: number, total: number) => `${step}/${total}`,
+    stages: {
+      foundation: 'Foundation',
+      framing: 'Framing',
+      dryIn: 'Roof and wall sheathing',
+      exterior: 'Siding and windows',
+      complete: 'Handover',
+    },
+    progress: 'Build progress',
+    next: 'Next stage',
+  },
 } as const;
 
 export type Strings = typeof strings;

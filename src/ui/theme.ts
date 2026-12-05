@@ -267,6 +267,35 @@ const layout = {
 } as const;
 
 /**
+ * Order 012: the isometric site screen. One building is one picture, so this
+ * screen owns no geometry - only the sky behind the lot, the proportions of
+ * the two bands, and the timing of the walk from foundation to handover.
+ */
+const iso = {
+  /** Daylight, calm: deeper overhead, going pale towards the horizon. */
+  skyTop: '#5f93bd',
+  skyMid: '#8fbcd9',
+  skyHorizon: '#cfe3ef',
+
+  /** The two bands, as a share of the screen's height. */
+  scenePercent: 60,
+
+  /** A desktop window must not blow the house up to a billboard. */
+  sceneMaxWidth: 640,
+
+  /** Order 012 §3-4: six seconds a stage, three at the end, 0.6s to swap. */
+  stageMs: 6000,
+  restMs: 3000,
+  fadeMs: 600,
+  /** The bar is driven per frame, so it needs only enough to stay smooth. */
+  barEaseMs: 120,
+
+  barHeight: 10,
+  buttonHeight: 48,
+  buttonPadX: 18,
+} as const;
+
+/**
  * Durations and the motion switch. Everything animated reads from here, so
  * `motionEnabled: false` (or the player's reduced-motion setting, or a run of
  * dropped frames) silences the whole screen at once.
@@ -523,6 +552,7 @@ export const theme = {
   daylight,
   font,
   layout,
+  iso,
   motion,
   easing,
 } as const;
