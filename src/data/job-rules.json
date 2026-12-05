@@ -1,0 +1,43 @@
+{
+  "note": "Order 014. Every number the named house job runs on. Nothing in src/site may spell one out.",
+  "job": {
+    "typeId": "house",
+    "startCash": 100000,
+    "contract": 100000,
+    "buildCostShare": 0.75,
+    "stageSec": 60,
+    "stages": ["foundation", "framing", "dryIn", "exterior", "complete"]
+  },
+  "claim": {
+    "claimShare": 0.2,
+    "retentionShare": 0.1
+  },
+  "cards": {
+    "countWeights": [0.3, 0.45, 0.25],
+    "fixSec": 15,
+    "appealOdds": {
+      "nitpick": 0.8,
+      "ambiguous": 0.5,
+      "valid": 0.1
+    }
+  },
+  "closeout": {
+    "deadlineSec": 300
+  },
+  "trust": {
+    "start": 50,
+    "min": 0,
+    "max": 100,
+    "appealFail": -5,
+    "clearedInTime": 5
+  },
+  "offline": {
+    "maxSec": 28800
+  },
+  "save": {
+    "autosaveSec": 5
+  },
+  "fast": {
+    "multiplier": 10
+  }
+}

@@ -13,7 +13,9 @@ building, so the next one needs no new code:
   3. take the magenta out of the soft edge the renderer left behind;
   4. take the backdrop's reflected magenta out of the body of the picture,
      where it turns white housewrap lavender and grey siding pink;
-  5. measure the lot in every stage, scale and shift each one onto the
+  5. put back any pocket that step 2 and step 3 between them punched out of
+     the ground itself, which the sky must never show through;
+  6. measure the lot in every stage, scale and shift each one onto the
      reference stage, then crop all of them with one shared rectangle.
 
 The renders themselves live outside the repository, under
@@ -201,6 +203,44 @@ def backdrop_seen_through(rgb: np.ndarray, enclosed: np.ndarray) -> np.ndarray:
     return out
 
 
+def inside_the_lot(body: np.ndarray) -> np.ndarray:
+    """The band of the frame where the silhouette can only be the ground.
+
+    Order 014 §0. In this projection the ground block is wider than anything
+    standing on it and reaches lower than all of it, so the picture's widest
+    row carries the lot's two side corners, and under that row there is soil
+    and nothing else: the prism's two visible faces, running down to the near
+    corner. A gap between two rafters cannot be down there, which is what
+    makes the rule safe - a pocket that lies wholly under that row is a hole
+    in the ground, not a view of the sky.
+    """
+    height, width = body.shape
+    left = np.argmax(body, axis=1)
+    right = width - 1 - np.argmax(body[:, ::-1], axis=1)
+    extent = np.where(body.any(1), right - left, -1)
+    widest = extent.max()
+    # The same median as measure_lot uses, and for the same reason: one stray
+    # pixel must not be allowed to decide where the shoulder of the lot is.
+    shoulder = int(np.median(np.flatnonzero(extent >= widest - 2)))
+    region = np.zeros_like(body)
+    region[shoulder + 1:] = True
+    return region
+
+
+def holes_in_the_lot(pockets: np.ndarray, region: np.ndarray) -> np.ndarray:
+    """The pockets that lie wholly inside `region`, kept whole.
+
+    Whole on purpose: half a pocket cleared and half left standing would put a
+    hard edge through the middle of a shadow, which reads worse than either.
+    """
+    out = np.zeros_like(pockets)
+    for island in components(pockets):
+        if (island & ~region).any():
+            continue
+        out |= island
+    return out
+
+
 def dilate(mask: np.ndarray, radius: int) -> np.ndarray:
     """Square dilation, done as two cheap one-dimensional passes."""
     out = mask
@@ -240,12 +280,29 @@ def box_mean(values: np.ndarray, weights: np.ndarray, radius: int) -> np.ndarray
     return total / np.maximum(count, 1e-6), count
 
 
-def key_out_backdrop(rgb: np.ndarray, through: bool = True) -> tuple[np.ndarray, dict[str, float]]:
-    """RGBA with the backdrop and its shadow gone and the edge bleed undone."""
+def key_out_backdrop(
+    rgb: np.ndarray,
+    through: bool = True,
+    fill_lot: bool = True,
+) -> tuple[np.ndarray, np.ndarray, dict[str, float]]:
+    """RGBA with the backdrop and its shadow gone and the edge bleed undone.
+
+    Also returns the pixels put back into the ground, which the despill pass
+    needs: they are backdrop colour sitting inside the lot, so they are
+    corrected whatever the two readings over there would otherwise say.
+    """
     candidate = backdrop_mask(rgb)
     reached = reaching_the_border(candidate)
     enclosed = candidate & ~reached
     pockets = backdrop_seen_through(rgb, enclosed) if through else np.zeros_like(enclosed)
+
+    # Order 014 §0. A dark crevice in the soil reads as backdrop magenta to the
+    # keyer, and clearing it opened the sky under the near corner of the lot.
+    # The pockets inside the lot keep their own colour; the fringe band is
+    # measured after they are taken out of the cleared region, so the white
+    # rim the unmixing used to leave around them goes with them.
+    filled = holes_in_the_lot(pockets, inside_the_lot(~reached)) if fill_lot else np.zeros_like(pockets)
+    pockets = pockets & ~filled
     outside = reached | pockets
 
     alpha = np.where(outside, 0.0, 1.0).astype(np.float32)
@@ -283,9 +340,10 @@ def key_out_backdrop(rgb: np.ndarray, through: bool = True) -> tuple[np.ndarray,
         'backdropPercent': round(float(reached.mean()) * 100.0, 2),
         'seenThroughPercent': round(float(pockets.mean()) * 100.0, 4),
         'keptEnclosedPixels': int((enclosed & ~pockets).sum()),
+        'filledLotPixels': int(filled.sum()),
         'fringePixels': int(band.sum()),
     }
-    return rgba, stats
+    return rgba, filled, stats
 
 
 # ---------------------------------------------------------------------------
@@ -354,8 +412,17 @@ def unevenness(tint: np.ndarray, weight: np.ndarray, radius: int) -> np.ndarray:
     return np.sqrt(np.maximum(mean_square - mean * mean, 0.0))
 
 
-def despill(rgba: np.ndarray) -> tuple[np.ndarray, dict[str, float]]:
-    """RGBA with the backdrop's reflected magenta taken out of every surface."""
+def despill(
+    rgba: np.ndarray,
+    forced: np.ndarray | None = None,
+) -> tuple[np.ndarray, dict[str, float]]:
+    """RGBA with the backdrop's reflected magenta taken out of every surface.
+
+    `forced` is corrected in full: order 014 §0 fills the holes in the lot with
+    the picture's own colour, and that colour is backdrop magenta in deep
+    shadow. Left to the two readings below it would be spared as honestly
+    purple detail, so the hole would close as a magenta speck instead of soil.
+    """
     colour = rgba[:, :, :3].astype(np.float32)
     red, green, blue = colour[:, :, 0], colour[:, :, 1], colour[:, :, 2]
 
@@ -372,6 +439,8 @@ def despill(rgba: np.ndarray) -> tuple[np.ndarray, dict[str, float]]:
     edge = (coverage < 0.98)
     rim = dilate(edge, EDGE_REACH) & ~edge
     strength = np.where(rim, 1.0, np.maximum(by_amount, by_surface))
+    if forced is not None:
+        strength = np.where(forced, 1.0, strength)
     taken = excess * strength
 
     colour[:, :, 0] -= taken
@@ -527,6 +596,8 @@ def main() -> int:
                         help='leave backdrop that shows through the frame opaque')
     parser.add_argument('--no-despill', action='store_true',
                         help='leave the backdrop\'s reflected magenta in the picture')
+    parser.add_argument('--keep-lot-holes', action='store_true',
+                        help='leave the sky showing through pockets inside the ground')
     args = parser.parse_args()
 
     manifest_path = Path(args.manifest)
@@ -548,6 +619,7 @@ def main() -> int:
         'budgetKb': int(args.budget_kb if args.budget_kb is not None else stored.get('budgetKb', 600)),
         'quality': int(setting('quality', 86)),
         'seenThrough': False if args.keep_seen_through else bool(stored.get('seenThrough', True)),
+        'fillLotHoles': False if args.keep_lot_holes else bool(stored.get('fillLotHoles', True)),
         'despill': False if args.no_despill else bool(stored.get('despill', True)),
         'hueWindow': [HUE_LO, HUE_HI],
         'satMin': SAT_MIN,
@@ -575,15 +647,17 @@ def main() -> int:
     keyed: list[tuple[Path, Image.Image, Lot, dict[str, float]]] = []
     for path in sources:
         rgb = np.asarray(Image.open(path).convert('RGB'))
-        rgba, stats = key_out_backdrop(rgb, through=settings['seenThrough'])
+        rgba, filled, stats = key_out_backdrop(
+            rgb, through=settings['seenThrough'], fill_lot=settings['fillLotHoles'])
         if settings['despill']:
-            rgba, spill = despill(rgba)
+            rgba, spill = despill(rgba, forced=filled)
             stats.update(spill)
         image = Image.fromarray(rgba, 'RGBA')
         lot = measure_lot(rgba[:, :, 3])
         keyed.append((path, image, lot, stats))
         print(f'  keyed {path.name}: backdrop {stats["backdropPercent"]}%, '
               f'seen through the frame {stats["seenThroughPercent"]}%, '
+              f'holes filled in the lot {stats["filledLotPixels"]}px, '
               f'despilled {stats.get("despilledPercent", 0)}% (mean {stats.get("despillMean", 0)}, '
               f'spared {stats.get("sparedPercent", 0)}%), '
               f'lot x {lot.left:.0f}..{lot.right:.0f} bottom {lot.bottom:.0f}')

@@ -1,6 +1,10 @@
 // Order 012 §4-1 and 013 §5-1: the five stages photographed at the two screen
 // sizes that matter, and the finished house at two more.
 //
+// Kept as the record of how the 013 shots were taken. It drives the demo that
+// order 014 replaced - there is no "next stage" button any more - so it no
+// longer runs against the current screen. tools/job-shots.mjs is its successor.
+//
 // The demo advances on its own, so a plain click-and-capture would race the
 // clock. Chromium's fake clock is installed before the page loads, which
 // freezes the timers the screen runs on; the only thing that moves the stage

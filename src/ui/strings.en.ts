@@ -346,7 +346,59 @@ export const strings = {
       complete: 'Handover',
     },
     progress: 'Build progress',
-    next: 'Next stage',
+  },
+
+  /**
+   * Order 014: the first job that is a job - a claim at every stage, a tray of
+   * objections holding the money, and a final account at the end of it.
+   */
+  job: {
+    offer: {
+      tag: 'Named job',
+      house: 'Single-family house',
+      contract: 'Contract',
+      terms: (claims: number, retained: string) =>
+        `Paid in ${claims} claims, one a stage. ${retained} of each is held back.`,
+      start: 'Start work',
+      jobNo: (n: number) => `Job ${n}`,
+    },
+    money: {
+      cash: 'Cash',
+      received: 'Paid to date',
+      held: 'Held',
+    },
+    trust: 'Client trust',
+    tray: {
+      title: 'Approvals',
+      empty: 'Nothing waiting.',
+      hint: 'A stage is paid once its objections are cleared.',
+      holding: (amount: string) => `Holding ${amount}`,
+      held: (stage: string) => `${stage} claim`,
+      fix: 'Fix',
+      fixCost: (amount: string, sec: number) => `${amount} · ${sec}s`,
+      fixing: (sec: number) => `Being put right · ${sec}s`,
+      appeal: 'Explain',
+      accept: 'Accept',
+      acceptCut: (amount: string) => `−${amount}`,
+      rejected: 'REJECTED',
+      noCash: 'Not enough cash',
+      appealSpent: 'Already explained',
+    },
+    closeout: {
+      title: 'Handover',
+      left: (time: string) => `Tray closes in ${time}`,
+      overdue: 'The tray is closed.',
+    },
+    account: {
+      title: 'Final account',
+      contract: 'Contract',
+      received: 'Collected',
+      cut: 'Signed away',
+      lost: 'Never collected',
+      spent: 'Spent building',
+      profit: 'Profit',
+      next: 'Next job',
+    },
   },
 } as const;
 

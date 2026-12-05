@@ -1,29 +1,28 @@
-// Order 012 §3: one house, built in five stages, on a phone held upright.
+// Order 014 §3: the site screen, now driving a real job.
 //
-// The art is the whole of the drawing: one picture a stage, cross-faded. There
-// is no grid and no depth sort, because a picture needs neither.
-//
-// The scene is split into layers that all share one box. Today only the
-// building layer has anything in it; a later order can put workers and plant
-// into the layers above it and they will land on the lot this picture already
-// shows, without touching the geometry here.
-//
-// No game rule lives in this file. It runs a clock and swaps two images.
+// The art is still the whole of the drawing - one picture a stage, cross-faded
+// - but nothing on this screen moves on a timer of its own any more. The
+// clock here does one thing: it hands src/site the seconds that have passed
+// and draws whatever comes back. Every rule, every figure and every decision
+// about what the money does lives over there.
 
-import { button, el, setAttr, setBar, setText } from './dom';
+import { el, setAttr } from './dom';
 import { injectIsoStyles } from './iso-style';
+import { createPanel } from './job-panel';
 import { initLanguage, onLanguageChange, strings } from './strings';
-import { theme } from './theme';
+import {
+  act,
+  advance,
+  nextJob,
+  rules,
+  startJob,
+  stageIds,
+  type JobState,
+  type StageId,
+} from '../site';
+import { loadJob, saveJob } from '../save/job';
 
-/** The five stages, in the order they are built. */
-const STAGES = ['foundation', 'framing', 'dryIn', 'exterior', 'complete'] as const;
-
-type StageId = (typeof STAGES)[number];
-
-/**
- * Relative on purpose: the same build is served from the game's own address
- * and from /preview/ beside it, and a leading slash would break the second.
- */
+/** Relative on purpose: the same build is served from /preview/ as well. */
 function pictureFor(step: number): string {
   return `art/iso/house/${step + 1}.webp`;
 }
@@ -84,7 +83,7 @@ function createLayers(): Layers {
         next.classList.add('is-shown');
         current.classList.remove('is-shown');
         front = spare;
-        setAttr(node, 'aria-label', nameOf(STAGES[step] ?? 'foundation'));
+        setAttr(node, 'aria-label', nameOf(stageIds[step] ?? 'foundation'));
       };
       next.decode().then(reveal, reveal);
     },
@@ -93,8 +92,27 @@ function createLayers(): Layers {
 
 /** Holds the five pictures in the browser's cache so a swap never blinks. */
 function preload(): void {
-  for (let step = 0; step < STAGES.length; step += 1) {
+  for (let step = 0; step < stageIds.length; step += 1) {
     new Image().src = pictureFor(step);
+  }
+}
+
+/** Which stage's picture the job is standing in. */
+function pictureStep(state: JobState): number {
+  return state.phase === 'offered' ? 0 : state.stage;
+}
+
+/**
+ * Order 014 §3-7: ?fast=1 runs the clock ten times over, on the public
+ * preview as well as at a desk. It changes no rule - only how fast the
+ * seconds are handed to them.
+ */
+function clockSpeed(): number {
+  try {
+    const search = globalThis.location?.search ?? '';
+    return new URLSearchParams(search).get('fast') === '1' ? rules.fast.multiplier : 1;
+  } catch {
+    return 1;
   }
 }
 
@@ -107,91 +125,72 @@ export function mount(root: HTMLElement): void {
   const layers = createLayers();
   const scene = el('div', { class: 'iso-scene' }, [layers.node]);
 
-  const count = el('span', { class: 'iso-count' });
-  const name = el('span', { class: 'iso-name' });
-  const fill = el('div', { class: 'iso-bar-fill' });
-  const bar = el('div', {
-    class: 'iso-bar',
-    role: 'progressbar',
-    'aria-valuemin': 0,
-    'aria-valuemax': 100,
-  }, [fill]);
+  // Whatever was left behind last time, played forward to now: the house went
+  // up while the tab was shut, and the objections piled up with it.
+  const loaded = loadJob(Date.now(), Date.now() >>> 0);
+  let state: JobState = loaded.state;
+  const rng = loaded.rng;
 
-  let step = 0;
-  /** Milliseconds spent on this stage, or on the pause after handover. */
-  let spent = 0;
-  let resting = false;
+  const panel = createPanel({
+    onStart(): void {
+      state = startJob(state);
+      store();
+      render();
+    },
+    onAct(uid, action): void {
+      const result = act(state, uid, action, rng);
+      state = result.state;
+      // Order 014 §3-4: a refusal is stamped on the card it was refused on.
+      if (result.appeal && !result.appeal.won) panel.reject(result.appeal.uid);
+      store();
+      render();
+    },
+    onNext(): void {
+      state = nextJob(state);
+      store();
+      render();
+    },
+  });
 
-  const next = button(strings.iso.next, () => advance(), { class: 'iso-next' });
+  root.append(el('div', { class: 'iso-app' }, [scene, panel.node]));
 
-  const panel = el('div', { class: 'iso-panel' }, [
-    el('div', { class: 'iso-panel-inner' }, [
-      el('div', { class: 'iso-head' }, [count, name]),
-      bar,
-      next,
-    ]),
-  ]);
-
-  root.append(el('div', { class: 'iso-app' }, [scene, panel]));
-
-  function label(): void {
-    const stage = STAGES[step] ?? 'foundation';
-    setText(count, strings.iso.stageCount(step + 1, STAGES.length));
-    setText(name, nameOf(stage));
-    setText(next, strings.iso.next);
-    setAttr(bar, 'aria-label', strings.iso.progress);
-    setAttr(layers.node, 'aria-label', nameOf(stage));
+  function render(): void {
+    panel.sync(state);
+    layers.show(pictureStep(state));
   }
 
-  /** How far the build has come, counting part-finished stages. */
-  function progress(): number {
-    if (resting) return 1;
-    return (step + Math.min(spent / theme.iso.stageMs, 1)) / STAGES.length;
+  function store(): void {
+    sinceSaveSec = 0;
+    saveJob(state, rng, Date.now());
   }
 
-  /** The bar and the figure a screen reader is given, kept to one number. */
-  function showProgress(): void {
-    const ratio = progress();
-    setBar(bar, ratio);
-    setAttr(bar, 'aria-valuenow', String(Math.round(ratio * 100)));
-  }
-
-  function advance(): void {
-    // Handover wraps straight back to the foundation, pause or no pause.
-    step = step === STAGES.length - 1 ? 0 : step + 1;
-    spent = 0;
-    resting = false;
-    layers.show(step);
-    label();
-    showProgress();
-  }
-
-  layers.show(step);
-  label();
-  showProgress();
-
+  const speed = clockSpeed();
+  let sinceSaveSec = 0;
   let last = 0;
-  function frame(now: number): void {
-    const delta = last === 0 ? 0 : Math.min(now - last, theme.iso.stageMs);
-    last = now;
-    spent += delta;
 
-    if (resting) {
-      if (spent >= theme.iso.restMs) advance();
-    } else if (spent >= theme.iso.stageMs) {
-      if (step === STAGES.length - 1) {
-        // Handover stands for a moment before the next house starts.
-        resting = true;
-        spent = 0;
-      } else {
-        advance();
-      }
+  function frame(now: number): void {
+    const delta = last === 0 ? 0 : Math.min((now - last) / 1000, rules.offline.maxSec);
+    last = now;
+
+    if (delta > 0) {
+      state = advance(state, delta * speed, rng);
+      sinceSaveSec += delta;
+      if (sinceSaveSec >= rules.save.autosaveSec) store();
     }
 
-    showProgress();
+    render();
     requestAnimationFrame(frame);
   }
+
+  render();
   requestAnimationFrame(frame);
 
-  onLanguageChange(label);
+  // A phone does not fire beforeunload when the player switches away, so the
+  // save is taken the moment the page is hidden as well.
+  globalThis.addEventListener?.('beforeunload', store);
+  globalThis.document?.addEventListener('visibilitychange', () => {
+    if (globalThis.document?.visibilityState === 'hidden') store();
+  });
+
+  onLanguageChange(render);
 }

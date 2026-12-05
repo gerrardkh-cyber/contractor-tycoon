@@ -1,0 +1,137 @@
+{
+  "note": "Order 014 §2. Twelve objections the client can raise. `kind` is never shown on screen: the player judges the wording. The fix cost and the accept cut deliberately overlap between kinds, so a price gives no kind away.",
+  "cards": [
+    {
+      "id": "silicone-shade",
+      "kind": "nitpick",
+      "stage": "any",
+      "fixCostShare": 0.01,
+      "acceptCutShare": 0.015,
+      "text": {
+        "en": "The silicone is a shade off the sample.",
+        "ko": "실리콘 색이 샘플과 미묘하게 다릅니다."
+      }
+    },
+    {
+      "id": "claim-form",
+      "kind": "nitpick",
+      "stage": "any",
+      "fixCostShare": 0.02,
+      "acceptCutShare": 0.015,
+      "text": {
+        "en": "The claim form has changed. Please submit it again on the new one.",
+        "ko": "기성 청구서 양식이 바뀌었습니다. 새 양식으로 다시 내 주세요."
+      }
+    },
+    {
+      "id": "new-officer",
+      "kind": "nitpick",
+      "stage": "any",
+      "fixCostShare": 0.03,
+      "acceptCutShare": 0.02,
+      "text": {
+        "en": "We have a new officer, so the last approval has to be looked at again.",
+        "ko": "담당자가 바뀌어서 지난번 승인은 다시 검토해야 합니다."
+      }
+    },
+    {
+      "id": "approver-away",
+      "kind": "nitpick",
+      "stage": "any",
+      "fixCostShare": 0.015,
+      "acceptCutShare": 0.02,
+      "text": {
+        "en": "The approver is on leave. Let us look at it next week.",
+        "ko": "결재권자가 휴가 중입니다. 다음 주에 보죠."
+      }
+    },
+    {
+      "id": "not-on-drawings",
+      "kind": "nitpick",
+      "stage": "any",
+      "fixCostShare": 0.025,
+      "acceptCutShare": 0.01,
+      "text": {
+        "en": "It is not on the drawings, but is this not how it is normally done?",
+        "ko": "도면에는 없지만, 원래 이렇게 하는 게 맞지 않나요?"
+      }
+    },
+    {
+      "id": "untidy-site",
+      "kind": "ambiguous",
+      "stage": "any",
+      "fixCostShare": 0.02,
+      "acceptCutShare": 0.01,
+      "text": {
+        "en": "The site is not tidy, so this claim is on hold.",
+        "ko": "현장 정리 상태 불량으로 이번 기성은 보류합니다."
+      }
+    },
+    {
+      "id": "missing-stamp",
+      "kind": "ambiguous",
+      "stage": "any",
+      "fixCostShare": 0.01,
+      "acceptCutShare": 0.02,
+      "text": {
+        "en": "A stamp is missing from the material delivery papers.",
+        "ko": "자재 반입 서류에 도장이 하나 빠졌습니다."
+      }
+    },
+    {
+      "id": "safety-signs",
+      "kind": "ambiguous",
+      "stage": "any",
+      "fixCostShare": 0.015,
+      "acceptCutShare": 0.015,
+      "text": {
+        "en": "The safety signs are not where the standard puts them.",
+        "ko": "안전 표지판 위치가 기준과 다릅니다."
+      }
+    },
+    {
+      "id": "rebar-cover",
+      "kind": "valid",
+      "stage": "foundation",
+      "fixCostShare": 0.03,
+      "acceptCutShare": 0.02,
+      "text": {
+        "en": "The cover to the foundation rebar is short.",
+        "ko": "기초 철근 피복 두께가 부족합니다."
+      }
+    },
+    {
+      "id": "anchor-spacing",
+      "kind": "valid",
+      "stage": "framing",
+      "fixCostShare": 0.01,
+      "acceptCutShare": 0.015,
+      "text": {
+        "en": "The anchor bolts are not at the spacing on the drawings.",
+        "ko": "앵커 볼트 간격이 도면과 다릅니다."
+      }
+    },
+    {
+      "id": "membrane-lap",
+      "kind": "valid",
+      "stage": "dryIn",
+      "fixCostShare": 0.02,
+      "acceptCutShare": 0.01,
+      "text": {
+        "en": "The membrane laps are shorter than specified.",
+        "ko": "방수지 겹침 길이가 부족합니다."
+      }
+    },
+    {
+      "id": "window-seal",
+      "kind": "valid",
+      "stage": "exterior",
+      "fixCostShare": 0.025,
+      "acceptCutShare": 0.02,
+      "text": {
+        "en": "The seal around the windows is broken.",
+        "ko": "창호 주변 실링이 끊겨 있습니다."
+      }
+    }
+  ]
+}

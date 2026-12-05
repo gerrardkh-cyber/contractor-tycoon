@@ -286,15 +286,23 @@ const iso = {
   sceneMaxWidth: 640,
 
   /**
+   * Order 014: the two bands are no longer fixed at 60/40. The panel takes
+   * the height its content asks for, between these two, and the site band
+   * takes the rest - so an empty tray leaves the composition order 013 was
+   * passed on, and a full one is given room to be read.
+   */
+  sceneMinPercent: 40,
+  panelMinPercent: 40,
+  panelMaxPercent: 60,
+
+  /**
    * Order 013 §4: the share of the site band held clear above the picture, so
    * the roof never runs into the top edge on a wide window. On a phone the
    * sky is far deeper than this already and nothing moves.
    */
   topMarginPercent: 4,
 
-  /** Order 012 §3-4: six seconds a stage, three at the end, 0.6s to swap. */
-  stageMs: 6000,
-  restMs: 3000,
+  /** Order 012 §3-4: 0.6s to swap one stage's picture for the next. */
   fadeMs: 600,
   /** The bar is driven per frame, so it needs only enough to stay smooth. */
   barEaseMs: 120,
@@ -311,6 +319,62 @@ const iso = {
  * `motionEnabled: false` (or the player's reduced-motion setting, or a run of
  * dropped frames) silences the whole screen at once.
  */
+/**
+ * Order 014: the approvals tray and the final account. The site band above
+ * them is order 012's and is untouched; everything below it is new, so its
+ * sizes are grouped here rather than scattered through the iso block.
+ */
+const job = {
+  /** The money row at the top of the panel. */
+  figureLabelSize: '11px',
+  figureValueSize: '16px',
+  figureGap: 4,
+
+  rowGap: 10,
+  sectionTitleSize: '12px',
+  /** Two cards' worth: below this the tray pushes the site band up instead. */
+  cardsMinHeight: 232,
+
+  /** One objection. The wording is the biggest thing on it, by design. */
+  cardRadius: 10,
+  cardPadX: 13,
+  cardPadY: 12,
+  cardGap: 9,
+  cardTextSize: '15px',
+  cardMetaSize: '12px',
+  cardAccentWidth: 3,
+
+  buttonHeight: 40,
+  buttonGap: 7,
+  buttonTextSize: '12px',
+  buttonPressScale: 0.97,
+
+  /** The note shown the first time a card lands. Order 014 §3-5. */
+  hintPadX: 11,
+  hintPadY: 9,
+
+  /** The REJECTED stamp. Order 014 §3-4. */
+  stampAngle: -13,
+  stampTextSize: '27px',
+  stampBorder: 3,
+  stampPadX: 14,
+  stampPadY: 4,
+  stampRadius: 4,
+  stampFromScale: 1.6,
+  stampInMs: 170,
+  stampHoldMs: 1100,
+  stampOpacity: 0.92,
+  /** A card that has been cleared slides out rather than vanishing. */
+  cardOutMs: 240,
+  cardOutShift: 18,
+
+  /** The final account. */
+  accountRowPadY: 7,
+  accountLabelSize: '13px',
+  accountValueSize: '15px',
+  accountProfitSize: '24px',
+} as const;
+
 const motion = {
   /** Master switch. The stylesheet and every animation honour it. */
   motionEnabled: true,
@@ -564,6 +628,7 @@ export const theme = {
   font,
   layout,
   iso,
+  job,
   motion,
   easing,
 } as const;
