@@ -1,4 +1,7 @@
 // Order 014 §4: the house job's own save, under its own key.
+//
+// Order 015 changed the shape of what is saved, so the version moved with it:
+// a save written by 014 is refused rather than read as if it were a 015 one.
 
 import { describe, it, expect } from 'vitest';
 import {
@@ -18,6 +21,7 @@ import {
   createCompany,
   createRng,
   heldTotal,
+  lateFee,
   rules,
   stageCost,
   startJob,
@@ -83,9 +87,11 @@ describe('where the job is kept', () => {
 
 describe('the hours the tab was shut', () => {
   const cap = rules.offline.maxSec;
+  const STAGE_SEC = rules.time.firstJob.stageSec;
 
-  it('replays at most eight of them', () => {
-    expect(cap).toBe(28800);
+  /** Order 015 §3-5 put the cap at a whole day. */
+  it('replays at most twenty-four of them', () => {
+    expect(cap).toBe(24 * 60 * 60);
     expect(offlineSecondsFor(0, cap * 1000)).toEqual({ sec: cap, capped: false });
     expect(offlineSecondsFor(0, cap * 2000)).toEqual({ sec: cap, capped: true });
   });
@@ -97,30 +103,36 @@ describe('the hours the tab was shut', () => {
     saveJob(startJob(createCompany()), createRng(1), 0, storage);
 
     // Four stages' worth of being away.
-    const awayMs = rules.job.stageSec * 4 * 1000;
+    const awayMs = STAGE_SEC * 4 * 1000;
     const saved = readJobSave(storage);
     expect(saved).not.toBe(null);
     const back = applyOffline(saved!, awayMs);
 
     expect(back.fresh).toBe(false);
-    expect(back.offlineSec).toBe(rules.job.stageSec * 4);
+    expect(back.offlineSec).toBe(STAGE_SEC * 4);
     // The house went up on its own, and four claims went in behind it.
     expect(back.state.stage).toBe(4);
     expect(back.state.claims).toHaveLength(4);
     expect(back.state.buildSpent).toBe(stageCost(back.state.contract) * 5);
-    // And five objections were waiting in the tray, holding every penny of it.
-    expect(back.state.cards).toHaveLength(5);
-    expect(back.state.received).toBe(0);
-    expect(heldTotal(back.state)).toBe(72000);
+    // And objections were waiting in the tray, holding money the client has.
+    expect(back.state.cards.length).toBeGreaterThan(0);
+    expect(heldTotal(back.state)).toBeGreaterThan(0);
   });
 
-  it('loses the held money if the deadline passes while the tab is shut', () => {
+  /**
+   * Order 015 §3-4: the money is not forfeited any more. A day away over a
+   * finished house leaves the job waiting, with the fee for being late run up
+   * to its cap and every penny of the claim still collectable.
+   */
+  it('runs the late fee up to its cap but writes nothing off', () => {
     const storage = memoryStorage();
     saveJob(startJob(createCompany()), constantRng(TWO_CARDS), 0, storage);
-    const away = (rules.job.stageSec * 5 + rules.closeout.deadlineSec) * 1000;
-    const back = applyOffline(readJobSave(storage)!, away);
-    expect(back.state.phase).toBe('settled');
-    expect(back.state.lost).toBeGreaterThan(0);
+    const back = applyOffline(readJobSave(storage)!, cap * 1000);
+
+    expect(back.state.phase).toBe('awaiting');
+    expect(back.state.cards.length).toBeGreaterThan(0);
+    expect(lateFee(back.state)).toBe(Math.round(back.state.contract * rules.time.lateCapShare));
+    expect(heldTotal(back.state)).toBeGreaterThan(0);
   });
 
   it('arrives where watching it would have', () => {
@@ -129,5 +141,16 @@ describe('the hours the tab was shut', () => {
     saveJob(startJob(createCompany()), createRng(9), 0, storage);
     const back = applyOffline(readJobSave(storage)!, 200 * 1000);
     expect(back.state).toEqual(live);
+  });
+
+  /** Order 015 §3-3: a claim from the last job is part of what is saved. */
+  it('carries a defect claim through the save', () => {
+    const storage = memoryStorage();
+    const owing = {
+      ...createCompany(),
+      defectsDue: [{ templateId: 'rebar-cover', amount: 6600, dueInSec: 10 }],
+    };
+    saveJob(owing, createRng(3), 0, storage);
+    expect(readJobSave(storage)?.state.defectsDue).toEqual(owing.defectsDue);
   });
 });

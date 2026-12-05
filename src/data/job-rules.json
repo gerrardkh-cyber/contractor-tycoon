@@ -1,38 +1,65 @@
 {
-  "note": "Order 014. Every number the named house job runs on. Nothing in src/site may spell one out.",
+  "note": "Order 015. Every number the named house job runs on. Nothing in src/site may spell one out. Order 015 §3-6 names which of these may be moved to hit the profit targets (buildCostShare, the card figures in review-cards.json, defects, trust deltas) and which may not (contract, the stage list, claim shares, and everything under `time`).",
   "job": {
     "typeId": "house",
     "startCash": 100000,
     "contract": 100000,
-    "buildCostShare": 0.75,
-    "stageSec": 60,
+    "buildCostShare": 0.79,
     "stages": ["foundation", "framing", "dryIn", "exterior", "complete"]
   },
   "claim": {
     "claimShare": 0.2,
     "retentionShare": 0.1
   },
+  "time": {
+    "note": "Order 015 §3-5. A new company's first job runs in minutes so the player sees a whole job on the first sitting; every job after it runs in hours, which is the real pace of the game.",
+    "firstJob": {
+      "stageSec": 60,
+      "deadlineSec": 600,
+      "lateWindowSec": 60,
+      "lateSharePerWindow": 0.02
+    },
+    "laterJobs": {
+      "stageSec": 720,
+      "deadlineSec": 32400,
+      "lateWindowSec": 3600,
+      "lateSharePerWindow": 0.1
+    },
+    "lateCapShare": 0.1,
+    "fixSec": 15
+  },
   "cards": {
-    "countWeights": [0.3, 0.45, 0.25],
-    "fixSec": 15,
+    "note": "countByTrust is read low band first: the first band whose maxTrust is at or above the client's trust is the one that applies, and its weights are the chance of 0, 1, 2 ... cards at one inspection.",
+    "countByTrust": [
+      { "maxTrust": 39, "weights": [0.1, 0.3, 0.35, 0.25] },
+      { "maxTrust": 69, "weights": [0.25, 0.45, 0.3] },
+      { "maxTrust": 100, "weights": [0.45, 0.55] }
+    ],
+    "kindWeights": {
+      "valid": 0.3,
+      "nitpick": 0.4,
+      "ambiguous": 0.3
+    },
     "appealOdds": {
       "nitpick": 0.8,
       "ambiguous": 0.5,
       "valid": 0.1
     }
   },
-  "closeout": {
-    "deadlineSec": 300
+  "defects": {
+    "note": "Order 015 §3-3. One roll per valid objection that was appealed away or accepted. The window is one whole later job, so a claim that fires lands during the next job.",
+    "chance": 0.5,
+    "costMultiple": 3
   },
   "trust": {
     "start": 50,
     "min": 0,
     "max": 100,
-    "appealFail": -5,
-    "clearedInTime": 5
+    "appealFail": -2,
+    "completedInTime": 2
   },
   "offline": {
-    "maxSec": 28800
+    "maxSec": 86400
   },
   "save": {
     "autosaveSec": 5

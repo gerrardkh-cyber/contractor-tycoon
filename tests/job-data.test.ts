@@ -1,4 +1,5 @@
-// Order 014 §2: the twelve objections, and the figures they carry.
+// Order 014 §2 and order 015 §3-6: the twelve objections, and the figures they
+// carry after the balance pass.
 
 import { describe, it, expect } from 'vitest';
 import { cardTemplates, rules, stageIds, templatesForStage } from '../src/site';
@@ -23,13 +24,28 @@ describe('the objection deck', () => {
     expect(templatesForStage(0)).toHaveLength(9);
   });
 
-  it('keeps every cost inside the band the order set', () => {
+  it('keeps every cost inside the band the balance pass settled on', () => {
     for (const card of cardTemplates) {
       expect(card.fixCostShare, card.id).toBeGreaterThanOrEqual(0.01);
-      expect(card.fixCostShare, card.id).toBeLessThanOrEqual(0.03);
-      expect(card.acceptCutShare, card.id).toBeGreaterThanOrEqual(0.01);
-      expect(card.acceptCutShare, card.id).toBeLessThanOrEqual(0.02);
+      expect(card.fixCostShare, card.id).toBeLessThanOrEqual(0.022);
+      expect(card.acceptCutShare, card.id).toBeGreaterThanOrEqual(0.016);
+      expect(card.acceptCutShare, card.id).toBeLessThanOrEqual(0.024);
     }
+  });
+
+  /**
+   * Order 015 §3-6 asks for a profit gap between putting things right and
+   * signing them away. Accepting is dearer on average, but not on every card:
+   * "the cheaper of the two" has to be a question the player actually asks.
+   */
+  it('makes accepting dearer on average and cheaper on a few', () => {
+    const cheaperToAccept = cardTemplates.filter((card) => card.acceptCutShare < card.fixCostShare);
+    expect(cheaperToAccept.length).toBeGreaterThan(0);
+    expect(cheaperToAccept.length).toBeLessThan(cardTemplates.length / 2);
+
+    const mean = (pick: (card: typeof cardTemplates[number]) => number): number =>
+      cardTemplates.reduce((sum, card) => sum + pick(card), 0) / cardTemplates.length;
+    expect(mean((card) => card.acceptCutShare)).toBeGreaterThan(mean((card) => card.fixCostShare));
   });
 
   /**
@@ -64,22 +80,55 @@ describe('the objection deck', () => {
 });
 
 describe('the figures the job runs on', () => {
-  it('matches the order sheet', () => {
+  /**
+   * Order 015 §3-6 fixed these and said so: the contract, the stage count, the
+   * claim shares, and every figure under `time`, including the late-fee rate
+   * and its cap. The balance pass was not allowed to move any of them.
+   */
+  it('has the figures order 015 §3-6 forbade moving', () => {
     expect(rules.job.startCash).toBe(100000);
     expect(rules.job.contract).toBe(100000);
-    expect(rules.job.buildCostShare).toBe(0.75);
-    expect(rules.job.stageSec).toBe(60);
     expect(rules.job.stages).toHaveLength(5);
     expect(rules.claim.claimShare).toBe(0.2);
     expect(rules.claim.retentionShare).toBe(0.1);
-    expect(rules.cards.fixSec).toBe(15);
+
+    expect(rules.time.fixSec).toBe(15);
+    expect(rules.time.firstJob).toEqual({
+      stageSec: 60,
+      deadlineSec: 10 * 60,
+      lateWindowSec: 60,
+      lateSharePerWindow: 0.02,
+    });
+    expect(rules.time.laterJobs).toEqual({
+      stageSec: 12 * 60,
+      deadlineSec: 9 * 60 * 60,
+      lateWindowSec: 60 * 60,
+      lateSharePerWindow: 0.1,
+    });
+    expect(rules.time.lateCapShare).toBe(0.1);
+    expect(rules.offline.maxSec).toBe(24 * 60 * 60);
+
     expect(rules.cards.appealOdds).toEqual({ nitpick: 0.8, ambiguous: 0.5, valid: 0.1 });
-    expect(rules.closeout.deadlineSec).toBe(300);
+    expect(rules.cards.kindWeights).toEqual({ valid: 0.3, nitpick: 0.4, ambiguous: 0.3 });
     expect(rules.trust.start).toBe(50);
-    expect(rules.trust.appealFail).toBe(-5);
-    expect(rules.trust.clearedInTime).toBe(5);
-    expect(rules.offline.maxSec).toBe(8 * 60 * 60);
     expect(rules.fast.multiplier).toBe(10);
+  });
+
+  /** Order 015 §3-2: three in ten honest faults, and the rest four to three. */
+  it('splits the draw the way order 015 §3-2 states', () => {
+    const { valid, nitpick, ambiguous } = rules.cards.kindWeights;
+    expect(valid + nitpick + ambiguous).toBeCloseTo(1, 10);
+    expect(nitpick + ambiguous).toBeCloseTo(0.7, 10);
+    expect(nitpick / ambiguous).toBeCloseTo(4 / 3, 10);
+  });
+
+  /** These four were the balance pass's dials. Order 015 §3-6. */
+  it('records where the balance pass left its dials', () => {
+    expect(rules.job.buildCostShare).toBe(0.79);
+    expect(rules.defects.chance).toBe(0.5);
+    expect(rules.defects.costMultiple).toBe(3);
+    expect(rules.trust.appealFail).toBe(-2);
+    expect(rules.trust.completedInTime).toBe(2);
   });
 
   it('claims the whole contract across the five stages', () => {
@@ -87,9 +136,21 @@ describe('the figures the job runs on', () => {
     expect(claims).toBeCloseTo(1, 10);
   });
 
-  it('weights nought, one and two cards and nothing else', () => {
-    expect(rules.cards.countWeights).toHaveLength(3);
-    const total = rules.cards.countWeights.reduce((sum, weight) => sum + weight, 0);
-    expect(total).toBeCloseTo(1, 10);
+  /** Order 015 §3-1: 0~3 cards, then 0~2, then 0~1, as the client warms up. */
+  it('bands the card count by client trust the way order 015 §3-1 states', () => {
+    const bands = rules.cards.countByTrust;
+    expect(bands.map((band) => band.maxTrust)).toEqual([39, 69, 100]);
+    expect(bands.map((band) => band.weights.length - 1)).toEqual([3, 2, 1]);
+    for (const band of bands) {
+      const total = band.weights.reduce((sum, weight) => sum + weight, 0);
+      expect(total, `up to ${band.maxTrust}`).toBeCloseTo(1, 10);
+    }
+
+    // And the more a client trusts us, the less it finds.
+    const mean = (weights: readonly number[]): number =>
+      weights.reduce((sum, weight, count) => sum + weight * count, 0);
+    const means = bands.map((band) => mean(band.weights));
+    expect(means[0]).toBeGreaterThan(means[1]!);
+    expect(means[1]).toBeGreaterThan(means[2]!);
   });
 });

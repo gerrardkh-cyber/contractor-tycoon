@@ -351,6 +351,8 @@ export const strings = {
   /**
    * Order 014: the first job that is a job - a claim at every stage, a tray of
    * objections holding the money, and a final account at the end of it.
+   * Order 015 put a completion date on it, a fee for missing it, and a
+   * settlement that says where the money went.
    */
   job: {
     offer: {
@@ -384,20 +386,42 @@ export const strings = {
       noCash: 'Not enough cash',
       appealSpent: 'Already explained',
     },
-    closeout: {
-      title: 'Handover',
-      left: (time: string) => `Tray closes in ${time}`,
-      overdue: 'The tray is closed.',
+    /** Order 015 §1-2 and §3-4: the completion date, and the cost of missing it. */
+    completion: {
+      due: (time: string) => `Handover due in ${time}`,
+      overdue: (time: string) => `${time} past the handover date`,
+      awaiting: 'Built. The handover waits on the approvals tray.',
+      lateFee: (amount: string) => `Late fee ${amount}`,
     },
+    /** Order 015 §2: the settlement, and what is behind each figure. */
     account: {
       title: 'Final account',
       contract: 'Contract',
       received: 'Collected',
       cut: 'Signed away',
-      lost: 'Never collected',
-      spent: 'Spent building',
+      late: 'Late fee',
+      build: 'Construction cost',
+      fix: 'Corrections',
+      defects: 'Defect claims',
       profit: 'Profit',
       next: 'Next job',
+      showWhy: 'Show what this was',
+      causeAmount: (amount: string) => `−${amount}`,
+      lateOver: (time: string) => `${time} past the handover date`,
+      lateBlame: (wording: string) => `Last to clear: ${wording}`,
+      worstKind: {
+        cut: 'signed away',
+        fix: 'put right',
+        defect: 'defect claim',
+        late: 'late fee',
+      },
+      worst: (kind: string, cause: string) => `Worst of it — ${kind}: ${cause}`,
+      worstNoCause: (kind: string) => `Worst of it — the ${kind}`,
+    },
+    /** Order 015 §3-3: a defect claim arrives with no say in it. */
+    notice: {
+      defectTitle: 'Defect claim',
+      defectBody: (wording: string, amount: string) => `${wording} −${amount}`,
     },
   },
 } as const;

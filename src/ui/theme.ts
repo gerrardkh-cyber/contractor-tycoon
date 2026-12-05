@@ -323,6 +323,9 @@ const iso = {
  * Order 014: the approvals tray and the final account. The site band above
  * them is order 012's and is untouched; everything below it is new, so its
  * sizes are grouped here rather than scattered through the iso block.
+ *
+ * Order 015 §1 settled the screen down: nothing moves under a finger, every
+ * press area is at least 44px, and the stamp keeps off the buttons.
  */
 const job = {
   /** The money row at the top of the panel. */
@@ -344,35 +347,85 @@ const job = {
   cardMetaSize: '12px',
   cardAccentWidth: 3,
 
-  buttonHeight: 40,
+  /** Order 015 §1-4: the smallest a press area may be. */
+  buttonHeight: 44,
   buttonGap: 7,
   buttonTextSize: '12px',
   buttonPressScale: 0.97,
+
+  /**
+   * Order 015 §1-1: how long after the last touch the layout stays still.
+   * A card answered inside this window fades where it stands and only leaves
+   * once the hand is off the screen.
+   */
+  layoutHoldMs: 1500,
+  /** What an answered card looks like while the layout is held. */
+  cardSpentOpacity: 0.45,
+  cardSpentMs: 200,
+
+  /** Order 015 §1-2: the completion line keeps its place from the first second. */
+  deadlineMinHeight: 18,
+  lateFeeSize: '15px',
 
   /** The note shown the first time a card lands. Order 014 §3-5. */
   hintPadX: 11,
   hintPadY: 9,
 
-  /** The REJECTED stamp. Order 014 §3-4. */
+  /**
+   * The REJECTED stamp. Order 014 §3-4, moved by order 015 §1-3: it lands over
+   * the wording, well clear of the three buttons, and fades after 1.2s.
+   */
   stampAngle: -13,
-  stampTextSize: '27px',
+  stampTextSize: '22px',
   stampBorder: 3,
-  stampPadX: 14,
-  stampPadY: 4,
+  stampPadX: 12,
+  stampPadY: 3,
   stampRadius: 4,
   stampFromScale: 1.6,
+  /** Measured from the top of the card, which is where the wording is. */
+  stampTop: 9,
+  stampRight: 9,
   stampInMs: 170,
-  stampHoldMs: 1100,
+  stampHoldMs: 1200,
+  stampOutMs: 400,
   stampOpacity: 0.92,
   /** A card that has been cleared slides out rather than vanishing. */
   cardOutMs: 240,
   cardOutShift: 18,
 
-  /** The final account. */
+  /** The final account. Order 015 §2. */
   accountRowPadY: 7,
+  accountRowMinHeight: 44,
   accountLabelSize: '13px',
   accountValueSize: '15px',
   accountProfitSize: '24px',
+
+  /** Order 015 §2-2: the cause list each figure opens into. */
+  causeIndent: 11,
+  causePadY: 5,
+  causeGap: 10,
+  causeTextSize: '12px',
+  causeOpenMs: 200,
+  chevron: 7,
+  chevronStroke: 1.6,
+
+  /** Order 015 §2-4: the one line above the profit. */
+  worstPadY: 7,
+  worstTextSize: '12px',
+
+  /** Order 015 §3-3: the defect claim notice. */
+  noticeTop: 10,
+  noticeMaxWidth: 360,
+  noticePadX: 12,
+  noticePadY: 9,
+  noticeGap: 7,
+  noticeTitleSize: '11px',
+  noticeTextSize: '13px',
+  noticeShift: 14,
+  noticeInMs: 220,
+  noticeHoldMs: 5200,
+  noticeOutMs: 320,
+  noticeMax: 3,
 } as const;
 
 const motion = {

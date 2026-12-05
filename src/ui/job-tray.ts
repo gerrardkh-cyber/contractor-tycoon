@@ -7,6 +7,11 @@
 //
 // One thing is deliberately missing from the screen: what kind of objection a
 // card is. The player has only the wording to go on, which is the game.
+//
+// Order 015 §1-1: while the layout is held, this tray adds no row and takes
+// none away. A card that has been answered stays where it is, greyed and with
+// its buttons dead, and leaves once the hand is off the screen - so the row
+// under a thumb is still the row that was there when the thumb set off.
 
 import { button, el, setAttr, setText, toggleClass } from './dom';
 import { money } from './format';
@@ -25,7 +30,7 @@ import {
 
 export interface Tray {
   readonly node: HTMLElement;
-  sync(state: JobState): void;
+  sync(state: JobState, held: boolean): void;
   /** Plays the client's refusal on one card. */
   reject(uid: number): void;
 }
@@ -44,6 +49,8 @@ interface CardView {
   acceptCut: HTMLElement;
   stamp: HTMLElement;
   leaving: boolean;
+  /** Answered, but kept on screen because the layout is held. */
+  spent: boolean;
 }
 
 function wordingOf(card: Card): string {
@@ -95,9 +102,11 @@ export function createTray(onAct: (uid: number, action: CardAction) => void): Tr
 
     const actions = el('div', { class: 'job-actions' }, [fix, appeal, accept]);
     const fixing = el('p', { class: 'job-fixing' });
+    // Order 015 §1-3: over the wording, which is the one part of the card the
+    // player never has to press.
     const stamp = el('span', { class: 'job-stamp', 'aria-hidden': 'true' });
 
-    const view: CardView = {
+    return {
       node: el('article', { class: 'job-card' }, [
         text,
         el('div', { class: 'job-card-meta' }, [stage, held]),
@@ -117,8 +126,8 @@ export function createTray(onAct: (uid: number, action: CardAction) => void): Tr
       acceptCut,
       stamp,
       leaving: false,
+      spent: false,
     };
-    return view;
   }
 
   function update(view: CardView, state: JobState, card: Card): void {
@@ -133,13 +142,12 @@ export function createTray(onAct: (uid: number, action: CardAction) => void): Tr
     }
 
     const label = (node: HTMLElement, value: string): void => {
-      const span = node.querySelector('.job-action-label');
-      setText(span, value);
+      setText(node.querySelector('.job-action-label'), value);
     };
     label(view.fix, strings.job.tray.fix);
     label(view.appeal, strings.job.tray.appeal);
     label(view.accept, strings.job.tray.accept);
-    setText(view.fixCost, strings.job.tray.fixCost(money(card.fixCost), rules.cards.fixSec));
+    setText(view.fixCost, strings.job.tray.fixCost(money(card.fixCost), rules.time.fixSec));
     setText(view.acceptCut, strings.job.tray.acceptCut(money(card.acceptCut)));
 
     const canFix = canAct(state, card, 'fix');
@@ -150,6 +158,21 @@ export function createTray(onAct: (uid: number, action: CardAction) => void): Tr
     setAttr(view.fix, 'title', canFix || fixing ? '' : strings.job.tray.noCash);
     setAttr(view.appeal, 'title', canAppeal || fixing ? '' : strings.job.tray.appealSpent);
     setText(view.stamp, strings.job.tray.rejected);
+  }
+
+  /**
+   * Order 015 §1-1: answered, and the layout is held. The row keeps its place
+   * and its height - only its opacity changes, which moves nothing - and its
+   * buttons stop answering, so a late press lands on nothing rather than on
+   * whatever took this row's place.
+   */
+  function markSpent(view: CardView): void {
+    if (view.spent) return;
+    view.spent = true;
+    view.node.classList.add('is-spent');
+    view.fix.disabled = true;
+    view.appeal.disabled = true;
+    view.accept.disabled = true;
   }
 
   /** A card that has gone slides out, so the tray never blinks a row away. */
@@ -165,7 +188,7 @@ export function createTray(onAct: (uid: number, action: CardAction) => void): Tr
   return {
     node,
 
-    sync(state: JobState): void {
+    sync(state: JobState, held: boolean): void {
       setText(node.firstElementChild, strings.job.tray.title);
 
       const open = new Set<number>();
@@ -173,6 +196,8 @@ export function createTray(onAct: (uid: number, action: CardAction) => void): Tr
         open.add(card.uid);
         let view = views.get(card.uid);
         if (!view) {
+          // A new objection waits for the hand to come off the screen.
+          if (held) continue;
           view = build(card);
           views.set(card.uid, view);
           list.append(view.node);
@@ -181,22 +206,36 @@ export function createTray(onAct: (uid: number, action: CardAction) => void): Tr
       }
 
       for (const [uid, view] of views) {
-        if (!open.has(uid) && !view.leaving) retire(uid, view);
+        if (open.has(uid) || view.leaving) continue;
+        if (held) markSpent(view);
+        else retire(uid, view);
       }
 
-      const showing = state.cards.length > 0;
-      setText(empty, strings.job.tray.empty);
-      toggleClass(empty, 'is-hidden', showing);
+      // The one line under the heading would move the cards if it came and
+      // went while a thumb was on its way down.
+      if (!held) {
+        setText(empty, strings.job.tray.empty);
+        toggleClass(empty, 'is-hidden', state.cards.length > 0);
+      }
     },
 
     reject(uid: number): void {
       const view = views.get(uid);
       if (!view) return;
+      view.stamp.classList.remove('is-fading');
       view.stamp.classList.add('is-stamped');
-      setTimeout(
-        () => view.stamp.classList.remove('is-stamped'),
-        theme.job.stampInMs + theme.job.stampHoldMs,
-      );
+      // Order 015 §1-3: it fades rather than blinking off, and it never had
+      // anything to do with where the buttons are.
+      setTimeout(() => {
+        view.stamp.classList.add('is-fading');
+        setTimeout(
+          () => {
+            view.stamp.classList.remove('is-stamped');
+            view.stamp.classList.remove('is-fading');
+          },
+          theme.motion.motionEnabled ? theme.job.stampOutMs : 0,
+        );
+      }, theme.motion.motionEnabled ? theme.job.stampInMs + theme.job.stampHoldMs : 0);
     },
   };
 }

@@ -8,7 +8,7 @@
 import { advance, createCompany, createRng, rules, type JobState, type Rng } from '../site';
 
 export const JOB_SAVE_KEY = 'contractor-tycoon:job';
-export const JOB_SAVE_VERSION = 1;
+export const JOB_SAVE_VERSION = 2;
 
 export interface JobSaveData {
   version: number;

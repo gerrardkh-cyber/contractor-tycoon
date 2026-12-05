@@ -1,6 +1,10 @@
 // The panel under the site: the money, where the build has got to, and
 // whichever of the three things the job has to say right now - the offer, the
 // approvals tray, or the final account. Order 014 §3.
+//
+// Order 015 §1-2 put the completion line in from the very first second, before
+// there is anything to say about it, so that it never appears later and shoves
+// the cards down the screen. Its text changes; its place never does.
 
 import { button, el, setAttr, setBar, setText, toggleClass } from './dom';
 import { duration, money, percent } from './format';
@@ -10,8 +14,11 @@ import { strings } from './strings';
 import { theme } from './theme';
 import {
   deadlineLeft,
-  deadlineRatio,
+  deadlineLeftRatio,
   heldTotal,
+  isAwaiting,
+  lateFee,
+  overrunSec,
   retentionShare,
   showsFirstCardNote,
   stageCount,
@@ -23,7 +30,7 @@ import {
 
 export interface Panel {
   readonly node: HTMLElement;
-  sync(state: JobState): void;
+  sync(state: JobState, held: boolean): void;
   reject(uid: number): void;
 }
 
@@ -73,6 +80,8 @@ export function createPanel(handlers: PanelHandlers): Panel {
     'aria-valuemax': 100,
   }, [fill]);
 
+  // Order 015 §1-2 and §3-4. One line, always the same height, which says in
+  // turn: how long there is, then how far over, then what that is costing.
   const deadline = el('p', { class: 'job-deadline' });
   const hint = el('p', { class: 'job-hint' });
 
@@ -110,7 +119,7 @@ export function createPanel(handlers: PanelHandlers): Panel {
   return {
     node,
 
-    sync(state: JobState): void {
+    sync(state: JobState, layoutHeld: boolean): void {
       const words = strings.job;
 
       setText(cash.label, words.money.cash);
@@ -131,26 +140,40 @@ export function createPanel(handlers: PanelHandlers): Panel {
       setAttr(bar, 'aria-valuenow', String(Math.round(ratio * 100)));
       setAttr(bar, 'aria-label', strings.iso.progress);
 
-      // The closeout clock, once the house is handed over. Order 014 §1-6.
+      // The completion line. Order 015 §3-4: once the date has gone by, the
+      // fee is what this line is for, and it climbs in front of the player -
+      // including whatever ran up while the tab was shut.
       const left = deadlineLeft(state);
-      const closeout = left !== null;
-      toggleClass(deadline, 'is-hidden', !closeout);
-      if (closeout) {
-        setText(deadline, words.closeout.left(duration(left)));
-        const share = deadlineRatio(state) ?? 1;
-        toggleClass(deadline, 'is-urgent', share <= theme.motion.deadlineWarnRatio);
+      const over = overrunSec(state);
+      const fee = lateFee(state);
+      if (left !== null) {
+        if (over > 0) {
+          setText(deadline, `${words.completion.lateFee(money(fee))} · ${words.completion.overdue(duration(over))}`);
+        } else if (isAwaiting(state)) {
+          setText(deadline, `${words.completion.awaiting} · ${words.completion.due(duration(left))}`);
+        } else {
+          setText(deadline, words.completion.due(duration(left)));
+        }
       }
+      toggleClass(deadline, 'is-late', over > 0);
+      toggleClass(deadline, 'is-urgent', over <= 0 && deadlineLeftRatio(state) <= theme.motion.deadlineWarnRatio);
 
-      // Order 014 §3-5: said once, the first time a card ever lands.
-      setText(hint, words.tray.hint);
-      toggleClass(hint, 'is-hidden', !showsFirstCardNote(state));
+      // Order 014 §3-5: said once, the first time a card ever lands. It is a
+      // whole line, so it waits for the hand to come off. Order 015 §1-1.
+      if (!layoutHeld) {
+        setText(hint, words.tray.hint);
+        toggleClass(hint, 'is-hidden', !showsFirstCardNote(state));
+      }
 
       const phase = state.phase;
       toggleClass(offer, 'is-hidden', phase !== 'offered');
-      toggleClass(tray.node, 'is-hidden', phase !== 'building' && phase !== 'closeout');
+      toggleClass(tray.node, 'is-hidden', phase !== 'building' && phase !== 'awaiting');
       toggleClass(account.node, 'is-hidden', phase !== 'settled');
       toggleClass(head, 'is-hidden', phase === 'settled');
       toggleClass(bar, 'is-hidden', phase === 'settled');
+      // §1-2 wants this line's place taken from the beginning. Before work
+      // starts it is already there, reading the date out of the contract.
+      toggleClass(deadline, 'is-hidden', phase === 'settled');
 
       if (phase === 'offered') {
         setText(offerTag, words.offer.tag);
@@ -162,7 +185,7 @@ export function createPanel(handlers: PanelHandlers): Panel {
       } else if (phase === 'settled') {
         account.sync(state);
       } else {
-        tray.sync(state);
+        tray.sync(state, layoutHeld);
       }
     },
 

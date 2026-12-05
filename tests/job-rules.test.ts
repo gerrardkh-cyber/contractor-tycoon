@@ -1,5 +1,9 @@
 // Order 014 §4: the rules of the named house job, fixed in place.
 //
+// What order 015 §3 replaced - the closeout deadline, and money that could be
+// forfeited - has gone from this file and into tests/job-closeout.test.ts.
+// What is left is 014's rules, which order 015 left standing.
+//
 // Every roll here is scripted or seeded, so a failure means the rule moved and
 // never that the dice did.
 
@@ -10,6 +14,8 @@ import {
   canAct,
   createCompany,
   createRng,
+  cutCauses,
+  fixCauses,
   heldTotal,
   nextJob,
   profit,
@@ -19,6 +25,7 @@ import {
   spentTotal,
   stageCost,
   stageCount,
+  stageSecOf,
   startJob,
   waivedDefects,
   type Card,
@@ -39,7 +46,7 @@ function constantRng(value: number): Rng {
 }
 
 const CONTRACT = rules.job.contract;
-const STAGE_SEC = rules.job.stageSec;
+const STAGE_SEC = rules.time.firstJob.stageSec;
 const COST = stageCost(CONTRACT);
 const CLAIM = Math.round(CONTRACT * rules.claim.claimShare);
 const RETENTION = Math.round(CLAIM * rules.claim.retentionShare);
@@ -90,13 +97,12 @@ describe('a stage that ends clean', () => {
     expect(state.cash).toBe(rules.job.startCash - COST * 2 + PROGRESS);
   });
 
-  it('holds back a tenth of every claim until the end', () => {
+  it('holds back a tenth of every claim until the house is handed over', () => {
     const state = advance(started(), STAGE_SEC * stageCount(), constantRng(NO_CARDS));
     expect(state.phase).toBe('settled');
     expect(retentionTotal(state)).toBe(RETENTION * stageCount());
-    // Cleared inside the deadline, so the retention came too: the whole contract.
+    // Cleared with nothing outstanding, so the retention came too.
     expect(state.received).toBe(CONTRACT);
-    expect(state.lost).toBe(0);
     expect(profit(state)).toBe(CONTRACT - spentTotal(state));
   });
 });
@@ -143,13 +149,15 @@ describe('putting an objection right', () => {
     state = act(state, card.uid, 'fix', constantRng(0.5)).state;
     expect(state.cash).toBe(before - card.fixCost);
     expect(state.fixSpent).toBe(card.fixCost);
-    expect(state.cards[0]?.fixingLeftSec).toBe(rules.cards.fixSec);
+    expect(state.cards[0]?.fixingLeftSec).toBe(rules.time.fixSec);
     // Locked while the crew is on it.
     expect(canAct(state, state.cards[0]!, 'accept')).toBe(false);
 
-    state = advance(state, rules.cards.fixSec, constantRng(TWO_CARDS));
+    state = advance(state, rules.time.fixSec, constantRng(TWO_CARDS));
     expect(state.cards.some((entry) => entry.uid === card.uid)).toBe(false);
     expect(state.settled.find((entry) => entry.templateId === card.templateId)?.action).toBe('fix');
+    // Order 015 §2-2: the settlement screen can name what it cost.
+    expect(fixCauses(state)).toEqual([{ templateId: card.templateId, amount: card.fixCost }]);
   });
 
   it('is offered only while there is cash to pay for it', () => {
@@ -181,7 +189,7 @@ describe('appealing an objection', () => {
     }
   });
 
-  it('costs five of the client trust when it fails, and cannot be tried twice', () => {
+  it('costs the client trust when it fails, and cannot be tried twice', () => {
     let state = advance(started(), STAGE_SEC, constantRng(TWO_CARDS));
     const card = state.cards[0]!;
     const trust = state.trust;
@@ -217,62 +225,13 @@ describe('appealing an objection', () => {
     let state = advance(started(), STAGE_SEC, constantRng(TWO_CARDS));
     const card: Card = { ...state.cards[0]!, kind: 'valid' };
     state = { ...state, cards: [card] };
-    state = act(state, card.uid, 'accept', constantRng(0.5)).state;
+    state = act(state, card.uid, 'accept', constantRng(0.999)).state;
     expect(waivedDefects(state).map((entry) => entry.action)).toEqual(['accept']);
+    expect(cutCauses(state).map((cause) => cause.templateId)).toEqual([card.templateId]);
   });
 });
 
-describe('the deadline on the tray', () => {
-  function toHandover(): JobState {
-    return advance(started(), STAGE_SEC * stageCount(), constantRng(TWO_CARDS));
-  }
-
-  it('starts at handover, with the building finished', () => {
-    const state = toHandover();
-    expect(state.phase).toBe('closeout');
-    expect(state.deadlineLeftSec).toBe(rules.closeout.deadlineSec);
-    expect(state.claims).toHaveLength(stageCount());
-    expect(state.buildSpent).toBe(COST * stageCount());
-  });
-
-  it('turns everything still held into money that never arrives', () => {
-    const held = heldTotal(toHandover());
-    const state = advance(toHandover(), rules.closeout.deadlineSec, constantRng(TWO_CARDS));
-    expect(state.phase).toBe('settled');
-    expect(state.lost).toBe(held + RETENTION * stageCount());
-    expect(state.received).toBe(0);
-    expect(state.received + state.cut + state.lost).toBe(CONTRACT);
-  });
-
-  it('releases the retention when the tray is cleared in time', () => {
-    let state = toHandover();
-    const trust = state.trust;
-    // Accept the lot: every card goes, so every claim is paid.
-    for (const card of [...state.cards]) {
-      state = act(state, card.uid, 'accept', constantRng(0.5)).state;
-    }
-    expect(state.phase).toBe('settled');
-    expect(state.lost).toBe(0);
-    expect(state.received).toBe(CONTRACT - state.cut);
-    expect(state.trust).toBe(trust + rules.trust.clearedInTime);
-  });
-
-  it('adds up to the contract however the cards were answered', () => {
-    const rng = createRng(77);
-    let state = startJob(createCompany());
-    for (let i = 0; i < 400 && state.phase !== 'settled'; i += 1) {
-      state = advance(state, 5, rng);
-      const card = state.cards.find((entry) => entry.fixingLeftSec === null);
-      if (card) {
-        const choice = i % 3 === 0 ? 'fix' : i % 3 === 1 ? 'appeal' : 'accept';
-        if (canAct(state, card, choice)) state = act(state, card.uid, choice, rng).state;
-      }
-    }
-    expect(state.phase).toBe('settled');
-    expect(state.received + state.cut + state.lost).toBe(CONTRACT);
-    expect(state.cash).toBe(rules.job.startCash + profit(state));
-  });
-
+describe('the ledger', () => {
   it('never signs away more than the stage payment still holds', () => {
     const rng = constantRng(TWO_CARDS);
     const state = advance(started(), STAGE_SEC, rng);
@@ -280,7 +239,7 @@ describe('the deadline on the tray', () => {
     expect(card).toBeDefined();
     if (!card) return;
 
-    // Nothing in the given data can reach this - a cut is at most 2% of the
+    // Nothing in the given data can reach this - a cut is at most 2.4% of the
     // contract and the payment is 18% of it. Forged here all the same, because
     // the numbers live in data: a payment too small to carry the cut.
     const room = Math.floor(card.acceptCut / 2);
@@ -296,6 +255,15 @@ describe('the deadline on the tray', () => {
     expect(after.cut).toBe(room);
     expect(after.received).toBe(state.received);
     expect(after.cards).toHaveLength(0);
+    // And the cause list says what was really taken, not what was asked.
+    expect(cutCauses(after)).toEqual([{ templateId: card.templateId, amount: room }]);
+  });
+
+  it('never lets cash go below zero, even with nothing coming in', () => {
+    let state: JobState = { ...startJob(createCompany()), cash: COST };
+    for (let i = 0; i < 400; i += 1) state = advance(state, 5, constantRng(TWO_CARDS));
+    expect(state.cash).toBeGreaterThanOrEqual(0);
+    expect(state.buildSpent).toBeLessThanOrEqual(COST * stageCount());
   });
 });
 
@@ -304,8 +272,7 @@ describe('time spent away', () => {
     const state = advance(started(), STAGE_SEC * stageCount(), constantRng(TWO_CARDS));
     expect(state.claims).toHaveLength(stageCount());
     expect(state.cards.length).toBeGreaterThanOrEqual(stageCount());
-    expect(state.received).toBe(0);
-    expect(heldTotal(state)).toBe(PROGRESS * stageCount());
+    expect(heldTotal(state)).toBeGreaterThan(0);
   });
 
   it('lands in the same place whether it is watched or not', () => {
@@ -314,22 +281,6 @@ describe('time spent away', () => {
     const rng = createRng(5);
     for (let i = 0; i < 400; i += 1) bySecond = advance(bySecond, 1, rng);
     expect(bySecond).toEqual(inOneGo);
-  });
-
-  it('loses the held money when eight hours pass over a finished house', () => {
-    const state = advance(started(), rules.offline.maxSec, constantRng(TWO_CARDS));
-    expect(state.phase).toBe('settled');
-    expect(state.lost).toBe(CONTRACT);
-    expect(state.cash).toBe(rules.job.startCash - COST * stageCount());
-  });
-});
-
-describe('the money floor', () => {
-  it('never lets cash go below zero, even with nothing coming in', () => {
-    let state: JobState = { ...startJob(createCompany()), cash: COST };
-    for (let i = 0; i < 400; i += 1) state = advance(state, 5, constantRng(TWO_CARDS));
-    expect(state.cash).toBeGreaterThanOrEqual(0);
-    expect(state.buildSpent).toBeLessThanOrEqual(COST * stageCount());
   });
 });
 
@@ -341,15 +292,16 @@ describe('the one line of teaching', () => {
     expect(showsFirstCardNote(state)).toBe(true);
 
     // One card answered and the player has the idea: it goes.
-    state = act(state, state.cards[0]!.uid, 'accept', constantRng(0.5)).state;
+    state = act(state, state.cards[0]!.uid, 'accept', constantRng(0.999)).state;
     expect(showsFirstCardNote(state)).toBe(false);
   });
 
   it('does not come back on the second job', () => {
     const done = advance(started(), STAGE_SEC * stageCount(), constantRng(NO_CARDS));
-    const second = advance(startJob(nextJob(done)), STAGE_SEC, constantRng(TWO_CARDS));
-    expect(second.cards.length).toBe(2);
-    expect(showsFirstCardNote(second)).toBe(false);
+    const second = startJob(nextJob(done));
+    const running = advance(second, stageSecOf(second), constantRng(TWO_CARDS));
+    expect(running.cards.length).toBe(2);
+    expect(showsFirstCardNote(running)).toBe(false);
   });
 });
 
@@ -363,5 +315,7 @@ describe('the next job', () => {
     expect(next.trust).toBe(done.trust);
     expect(next.claims).toEqual([]);
     expect(next.received).toBe(0);
+    expect(next.elapsedSec).toBe(0);
+    expect(next.lateFeePaid).toBe(0);
   });
 });

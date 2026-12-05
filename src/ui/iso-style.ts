@@ -133,12 +133,21 @@ button{font:inherit;color:inherit}
 .job-trust-label{font-size:${f.tiny};color:${c.textFaint}}
 .job-trust-value{font-size:${f.small};color:${c.textDim};font-variant-numeric:tabular-nums}
 
-/* The closeout clock. It turns when there is little of it left. */
+/* Order 015 §1-2: the completion line. It is in the layout from the first
+   second of the job, it is always exactly one line tall, and it never wraps -
+   so nothing below it ever moves because this line had more to say. */
 .job-deadline{
-  margin:0;font-size:${f.small};color:${c.textDim};
+  margin:0;min-height:${j.deadlineMinHeight}px;line-height:${j.deadlineMinHeight}px;
+  font-size:${f.small};color:${c.textDim};
   font-variant-numeric:tabular-nums;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-.job-deadline.is-urgent{color:${c.bad};font-weight:600}
+.job-deadline.is-urgent{color:${c.warn};font-weight:600}
+/* Past the date, this line is the fee, and it is the loudest thing on screen
+   after the wording of the cards. Order 015 §3-4. */
+/* The same height as the line it replaces, on purpose: going late must not
+   make this row taller or shorter than it was. Order 015 §1-2. */
+.job-deadline.is-late{color:${c.bad};font-weight:700;font-size:${j.lateFeeSize}}
 
 /* Said once, the first time a card ever lands. Order 014 §3-5. */
 .job-hint{
@@ -192,6 +201,14 @@ button{font:inherit;color:inherit}
   transition:opacity ${j.cardOutMs}ms ${easing.out},transform ${j.cardOutMs}ms ${easing.out};
 }
 .job-card.is-gone{opacity:0;transform:translateX(${j.cardOutShift}px)}
+/* Order 015 §1-1: answered, and waiting for the hand to come off the screen.
+   Only the opacity moves, so the row keeps its exact height and place, and
+   nothing on it answers a press any more. */
+.job-card.is-spent{
+  opacity:${j.cardSpentOpacity};
+  transition:opacity ${j.cardSpentMs}ms ${easing.out};
+}
+.job-card.is-spent .job-actions{pointer-events:none}
 
 /* The wording is the biggest thing on the card, because it is the only
    evidence the player gets. Order 014 §3-3. */
@@ -225,27 +242,40 @@ button{font:inherit;color:inherit}
 .job-card.is-fixing .job-actions{display:none}
 .job-card.is-fixing .job-fixing{display:block}
 
-/* The client's refusal, stamped across the card it was refused on. */
+/* The client's refusal. Order 015 §1-3: it lands over the wording, at the top
+   of the card, which is the one part of a card nobody has to press - and it
+   fades out rather than blinking off. */
 .job-stamp{
-  position:absolute;top:50%;right:${j.cardPadX}px;
+  position:absolute;top:${j.stampTop}px;right:${j.stampRight}px;
   padding:${j.stampPadY}px ${j.stampPadX}px;
   border:${j.stampBorder}px solid ${c.bad};border-radius:${j.stampRadius}px;
   color:${c.bad};font-size:${j.stampTextSize};font-weight:700;letter-spacing:.06em;
   pointer-events:none;opacity:0;
-  transform:translateY(-50%) rotate(${j.stampAngle}deg) scale(${j.stampFromScale});
+  transform:rotate(${j.stampAngle}deg) scale(${j.stampFromScale});
   transition:opacity ${j.stampInMs}ms ${easing.out},transform ${j.stampInMs}ms ${easing.out};
 }
 .job-stamp.is-stamped{
   opacity:${j.stampOpacity};
-  transform:translateY(-50%) rotate(${j.stampAngle}deg) scale(1);
+  transform:rotate(${j.stampAngle}deg) scale(1);
+}
+.job-stamp.is-fading{
+  opacity:0;
+  transition:opacity ${j.stampOutMs}ms ${easing.inOut};
 }
 
-/* The final account. Order 014 §9. */
+/* The final account. Order 014 §9, rebuilt by order 015 §2: eight figures,
+   and for three of them the cards behind the figure. */
 .job-account{display:flex;flex-direction:column;gap:${s.gapSmall}px;flex:1 1 auto;min-height:0}
-.job-account-rows{display:flex;flex-direction:column}
+.job-account-rows{
+  display:flex;flex-direction:column;
+  flex:1 1 auto;min-height:0;overflow-y:auto;
+  -webkit-overflow-scrolling:touch;
+}
 .job-account-row{
-  display:flex;justify-content:space-between;align-items:baseline;gap:${s.gap}px;
-  padding:${j.accountRowPadY}px 0;
+  display:flex;justify-content:space-between;align-items:center;gap:${s.gap}px;
+  /* Order 015 §1-4: every row that can be pressed is at least this tall, and
+     the ones that cannot match them so the list keeps one rhythm. */
+  min-height:${j.accountRowMinHeight}px;padding:${j.accountRowPadY}px 0;
   border-bottom:${s.hairline}px solid ${c.border};
 }
 .job-account-label{font-size:${j.accountLabelSize};color:${c.textDim}}
@@ -256,6 +286,61 @@ button{font:inherit;color:inherit}
 .job-account-value.is-good{color:${c.good}}
 .job-account-value.is-warn{color:${c.warn}}
 .job-account-value.is-bad{color:${c.bad}}
+
+/* A figure that opens. Order 015 §2-2. The whole row is the button. */
+.job-account-group{display:flex;flex-direction:column}
+button.job-account-open{
+  appearance:none;background:none;border:0;border-bottom:${s.hairline}px solid ${c.border};
+  width:100%;text-align:left;cursor:pointer;
+  padding:0;
+}
+button.job-account-open:disabled{cursor:default}
+.job-account-head{
+  display:flex;align-items:center;gap:${s.gapSmall}px;
+  min-height:${j.accountRowMinHeight}px;padding:${j.accountRowPadY}px 0;
+}
+.job-account-head .job-account-label{flex:1 1 auto;min-width:0}
+.job-account-head .job-account-value{flex:0 0 auto}
+
+/* The arrow. Two borders turned forty-five degrees: no image, no font. */
+.job-chevron{
+  flex:0 0 auto;width:${j.chevron}px;height:${j.chevron}px;
+  border-right:${j.chevronStroke}px solid ${c.textFaint};
+  border-bottom:${j.chevronStroke}px solid ${c.textFaint};
+  transform:rotate(-45deg);
+  transition:transform ${j.causeOpenMs}ms ${easing.out};
+}
+button.job-account-open.is-open .job-chevron{transform:rotate(45deg)}
+button.job-account-open:disabled .job-chevron{opacity:0}
+
+.job-causes{
+  display:flex;flex-direction:column;
+  padding:${j.causePadY}px 0 ${j.causePadY}px ${j.causeIndent}px;
+  border-bottom:${s.hairline}px solid ${c.border};
+}
+.job-cause{
+  display:flex;justify-content:space-between;align-items:baseline;gap:${j.causeGap}px;
+  padding:${j.causePadY}px 0;
+}
+.job-cause-text{font-size:${j.causeTextSize};color:${c.textDim};flex:1 1 auto;min-width:0}
+.job-cause-amount{
+  font-size:${j.causeTextSize};color:${c.warn};flex:0 0 auto;
+  font-variant-numeric:tabular-nums;
+}
+
+/* Order 015 §2-3: what the fee was for, said without being asked. */
+.job-late-note{
+  margin:0;padding:${j.causePadY}px 0 ${j.causePadY}px ${j.causeIndent}px;
+  font-size:${j.causeTextSize};color:${c.textDim};
+  font-variant-numeric:tabular-nums;
+}
+
+/* Order 015 §2-4: the worst of it, straight above the profit. */
+.job-worst{
+  margin:0;padding:${j.worstPadY}px 0;
+  font-size:${j.worstTextSize};color:${c.bad};
+}
+
 .job-profit{
   display:flex;justify-content:space-between;align-items:baseline;gap:${s.gap}px;
   padding-top:${s.gapSmall}px;
@@ -268,8 +353,44 @@ button{font:inherit;color:inherit}
 .job-profit-value.is-good{color:${c.good}}
 .job-profit-value.is-bad{color:${c.bad}}
 
+/* ------------------------------------------------------------------ */
+/* Order 015 §3-3: the defect claim notice.                           */
+/* ------------------------------------------------------------------ */
+/* Over the picture, never in the panel: a notice that pushed the tray down
+   would be the very thing order 015 §1-1 is about. */
+.job-notices{
+  position:absolute;top:${j.noticeTop}px;left:${s.pad}px;right:${s.pad}px;
+  display:flex;flex-direction:column;gap:${j.noticeGap}px;
+  align-items:center;pointer-events:none;z-index:1;
+}
+.job-notice{
+  width:100%;max-width:${j.noticeMaxWidth}px;
+  padding:${j.noticePadY}px ${j.noticePadX}px;
+  background:${c.scrim};
+  border:${s.hairline}px solid ${c.bad};
+  border-left:${s.accentBar}px solid ${c.bad};
+  border-radius:${s.radiusSmall}px;
+  box-shadow:0 ${s.shadowDrop}px ${s.shadowBlur}px ${c.shadow};
+  opacity:0;transform:translateY(${-j.noticeShift}px);
+  transition:opacity ${j.noticeInMs}ms ${easing.out},transform ${j.noticeInMs}ms ${easing.out};
+}
+.job-notice.is-shown{opacity:1;transform:translateY(0)}
+.job-notice.is-going{
+  opacity:0;transform:translateY(${-j.noticeShift}px);
+  transition:opacity ${j.noticeOutMs}ms ${easing.inOut},transform ${j.noticeOutMs}ms ${easing.inOut};
+}
+.job-notice-title{
+  display:block;font-size:${j.noticeTitleSize};font-weight:700;
+  letter-spacing:.06em;text-transform:uppercase;color:${c.bad};
+}
+.job-notice-text{
+  margin:${s.gapTiny}px 0 0;font-size:${j.noticeTextSize};color:${c.text};
+  font-variant-numeric:tabular-nums;
+}
+
 @media (prefers-reduced-motion:reduce){
-  .iso-art,.iso-bar-fill,.iso-start,.job-card,.job-action,.job-stamp{transition-duration:0s}
+  .iso-art,.iso-bar-fill,.iso-start,.job-card,.job-action,.job-stamp,
+  .job-notice,.job-chevron{transition-duration:0s}
 }
 
 /* Last on purpose. Every section above sets its own display, and a class this

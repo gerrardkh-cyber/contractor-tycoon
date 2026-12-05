@@ -5,11 +5,18 @@
 // clock here does one thing: it hands src/site the seconds that have passed
 // and draws whatever comes back. Every rule, every figure and every decision
 // about what the money does lives over there.
+//
+// Order 015 added two things to this file and nothing else: the layout hold,
+// so a card never moves out from under a thumb, and the defect claim notice,
+// which is the one thing src/site does to the player without being asked.
 
 import { el, setAttr } from './dom';
+import { createLayoutHold } from './hold';
 import { injectIsoStyles } from './iso-style';
+import { createNotices } from './job-notices';
 import { createPanel } from './job-panel';
-import { initLanguage, onLanguageChange, strings } from './strings';
+import { speedFromLocation } from './speed';
+import { initLanguage, language, onLanguageChange, strings } from './strings';
 import {
   act,
   advance,
@@ -17,6 +24,7 @@ import {
   rules,
   startJob,
   stageIds,
+  templateById,
   type JobState,
   type StageId,
 } from '../site';
@@ -102,18 +110,10 @@ function pictureStep(state: JobState): number {
   return state.phase === 'offered' ? 0 : state.stage;
 }
 
-/**
- * Order 014 §3-7: ?fast=1 runs the clock ten times over, on the public
- * preview as well as at a desk. It changes no rule - only how fast the
- * seconds are handed to them.
- */
-function clockSpeed(): number {
-  try {
-    const search = globalThis.location?.search ?? '';
-    return new URLSearchParams(search).get('fast') === '1' ? rules.fast.multiplier : 1;
-  } catch {
-    return 1;
-  }
+function wordingOf(templateId: string): string {
+  const template = templateById(templateId);
+  if (!template) return templateId;
+  return language() === 'ko' ? template.text.ko : template.text.en;
 }
 
 export function mount(root: HTMLElement): void {
@@ -123,17 +123,27 @@ export function mount(root: HTMLElement): void {
   preload();
 
   const layers = createLayers();
-  const scene = el('div', { class: 'iso-scene' }, [layers.node]);
+  const notices = createNotices();
+  const scene = el('div', { class: 'iso-scene' }, [layers.node, notices.node]);
 
   // Whatever was left behind last time, played forward to now: the house went
-  // up while the tab was shut, and the objections piled up with it.
+  // up while the tab was shut, the objections piled up with it, and any defect
+  // claim the client had coming fell due on the way.
   const loaded = loadJob(Date.now(), Date.now() >>> 0);
   let state: JobState = loaded.state;
   const rng = loaded.rng;
 
+  // Order 015 §3-3: the notices owed to the player. A claim that fell due
+  // while the tab was shut has still never been seen, so the whole of this
+  // job's charges are announced on opening and the newest ones win the room.
+  let seenDefects = 0;
+
+  const hold = createLayoutHold();
+
   const panel = createPanel({
     onStart(): void {
       state = startJob(state);
+      seenDefects = 0;
       store();
       render();
     },
@@ -147,6 +157,7 @@ export function mount(root: HTMLElement): void {
     },
     onNext(): void {
       state = nextJob(state);
+      seenDefects = 0;
       store();
       render();
     },
@@ -154,8 +165,18 @@ export function mount(root: HTMLElement): void {
 
   root.append(el('div', { class: 'iso-app' }, [scene, panel.node]));
 
+  function announceDefects(): void {
+    const charges = state.defectCharges;
+    for (let i = seenDefects; i < charges.length; i += 1) {
+      const charge = charges[i];
+      if (!charge) continue;
+      notices.defect(wordingOf(charge.templateId), charge.amount);
+    }
+    seenDefects = charges.length;
+  }
+
   function render(): void {
-    panel.sync(state);
+    panel.sync(state, hold.held());
     layers.show(pictureStep(state));
   }
 
@@ -164,7 +185,13 @@ export function mount(root: HTMLElement): void {
     saveJob(state, rng, Date.now());
   }
 
-  const speed = clockSpeed();
+  /**
+   * Order 015 §3-5: ?speed=N runs the clock N times over, and ?fast=1 still
+   * means ten. It changes no rule - only how fast the seconds are handed to
+   * them, which is why the stages, the corrections, the completion date, the
+   * fee and the defect window all speed up together.
+   */
+  const speed = speedFromLocation();
   let sinceSaveSec = 0;
   let last = 0;
 
@@ -178,10 +205,12 @@ export function mount(root: HTMLElement): void {
       if (sinceSaveSec >= rules.save.autosaveSec) store();
     }
 
+    announceDefects();
     render();
     requestAnimationFrame(frame);
   }
 
+  announceDefects();
   render();
   requestAnimationFrame(frame);
 
