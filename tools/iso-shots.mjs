@@ -1,4 +1,5 @@
-// Order 012 §4-1: the five stages, photographed at both screen sizes.
+// Order 012 §4-1 and 013 §5-1: the five stages photographed at the two screen
+// sizes that matter, and the finished house at two more.
 //
 // The demo advances on its own, so a plain click-and-capture would race the
 // clock. Chromium's fake clock is installed before the page loads, which
@@ -10,7 +11,7 @@
 // Playwright is not a dependency of the game. Run it from wherever it is
 // installed:
 //
-//     node tools/iso-shots.mjs http://localhost:4173/ docs/screenshots/012
+//     node tools/iso-shots.mjs http://localhost:4173/ docs/screenshots/013
 //
 // A second argument of a public address works just as well, which is how the
 // deployed preview gets checked.
@@ -20,16 +21,20 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 
 // The phone shots are taken at twice the size, because that is how they are
-// looked at; the desktop ones are big enough already.
+// looked at; the desktop ones are big enough already. `keep` says which stages
+// are saved: the two narrow-and-wide checks only need the finished house, but
+// the run still clicks through to reach it.
 const SIZES = [
   { label: '390x844', width: 390, height: 844, scale: 2 },
   { label: '1280x800', width: 1280, height: 800, scale: 1 },
+  { label: '360x640', width: 360, height: 640, scale: 2, keep: [5] },
+  { label: '768x1024', width: 768, height: 1024, scale: 2, keep: [5] },
 ];
 
 const STAGES = ['foundation', 'framing', 'dry-in', 'exterior', 'complete'];
 
 const url = process.argv[2] ?? 'http://localhost:4173/';
-const out = process.argv[3] ?? 'docs/screenshots/012';
+const out = process.argv[3] ?? 'docs/screenshots/013';
 
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch();
@@ -60,6 +65,7 @@ for (const size of SIZES) {
       stage + 1,
       { timeout: 15000 },
     );
+    if (size.keep && !size.keep.includes(stage + 1)) continue;
     const file = path.join(out, `${size.label}-${stage + 1}-${STAGES[stage]}.png`);
     await page.screenshot({ path: file });
     const label = await page.locator('.iso-count').textContent();

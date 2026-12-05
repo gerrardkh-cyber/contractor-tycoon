@@ -7,3 +7,8 @@ dist/
 
 # Order 009: every generation attempt is kept here, but only locally.
 art-raw/attempts/
+
+# Order 013 §1: the 2048px renders live outside the repo, in
+# ~/contractor-tycoon-art/. tools/iso-manifest.json records where each one
+# came from and how it was processed, so they can be fetched and redone.
+art-raw/iso/

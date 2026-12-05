@@ -42,9 +42,12 @@ button{font:inherit;color:inherit}
 }
 
 /* Every layer is this same box, so anything a later order draws on the lot -
-   workers, plant, markers - lands on the lot the picture already shows. */
+   workers, plant, markers - lands on the lot the picture already shows.
+   The top is held off the edge of the band: the picture sits on the floor of
+   this box, so on a tall window it grows until it fills the height, and
+   without that gap the ridge of the roof would touch the sky's top edge. */
 .iso-layers{
-  position:absolute;inset:0;
+  position:absolute;top:${i.topMarginPercent}%;left:0;right:0;bottom:0;
   margin:0 auto;max-width:${i.sceneMaxWidth}px;
 }
 .iso-layer{position:absolute;inset:0;pointer-events:none}

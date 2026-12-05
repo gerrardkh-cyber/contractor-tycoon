@@ -11,16 +11,21 @@ building, so the next one needs no new code:
   2. keep only the region that reaches the image border, so a flower bed
      inside the lot is never mistaken for backdrop;
   3. take the magenta out of the soft edge the renderer left behind;
-  4. measure the lot in every stage, scale and shift each one onto the
+  4. take the backdrop's reflected magenta out of the body of the picture,
+     where it turns white housewrap lavender and grey siding pink;
+  5. measure the lot in every stage, scale and shift each one onto the
      reference stage, then crop all of them with one shared rectangle.
 
-Run it from the repository root:
+The renders themselves live outside the repository, under
+~/contractor-tycoon-art/ (order 013 §1). Run this from the repository root:
 
-    python3 tools/iso-import.py \
-        --source art-raw/iso/house --out public/art/iso/house --reference 5
+    python3 tools/iso-import.py                      # uses the manifest's paths
+    python3 tools/iso-import.py --source <folder>    # or point it somewhere
 
-The sources are never written to. Every number the alignment pass measures is
-printed, and written to <out>/import-report.json.
+The sources are never written to. Every setting and every number measured is
+written back into tools/iso-manifest.json, which also records where each
+render was downloaded from and its checksum, so a machine that has none of
+them can fetch the five files and arrive at byte-identical output.
 
 Needs Pillow and numpy; neither is a dependency of the game itself.
 """
@@ -28,6 +33,7 @@ Needs Pillow and numpy; neither is a dependency of the game itself.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -36,6 +42,7 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 
 import numpy as np
+import PIL.features
 from PIL import Image
 
 # ---------------------------------------------------------------------------
@@ -58,6 +65,8 @@ BACKDROP_RADIUS = 12
 # Below this coverage the colour correction is skipped: the pixel is so nearly
 # gone that dividing by its own alpha only amplifies noise.
 MIN_ALPHA_FOR_UNMIX = 0.15
+# How far a pocket's hue may wander and still count as the backdrop itself.
+POCKET_HUE_SPREAD = 8.0
 
 
 def to_hsv(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -186,7 +195,7 @@ def backdrop_seen_through(rgb: np.ndarray, enclosed: np.ndarray) -> np.ndarray:
             continue
         spread = hue[island]
         centred = (spread - spread.mean() + 180.0) % 360.0 - 180.0
-        if centred.std() > 8.0:
+        if centred.std() > POCKET_HUE_SPREAD:
             continue
         out |= island
     return out
@@ -205,10 +214,17 @@ def dilate(mask: np.ndarray, radius: int) -> np.ndarray:
 
 
 def box_mean(values: np.ndarray, weights: np.ndarray, radius: int) -> np.ndarray:
-    """Weighted mean of `values` over a square window, via summed-area tables."""
+    """Weighted mean of `values` over a square window, via summed-area tables.
+
+    The tables are built in float64. Over a 2048px frame a running total of
+    squared brightness reaches 1e11, and a window is the difference of two
+    neighbouring totals: in float32 that subtraction throws away everything
+    the window was supposed to measure. Measured on stage 3, it moved the
+    despill decision on one pixel in 700, some of them the whole way.
+    """
 
     def windowed(a: np.ndarray) -> np.ndarray:
-        pad = np.pad(a, ((1, 0), (1, 0)), mode='constant')
+        pad = np.pad(a.astype(np.float64), ((1, 0), (1, 0)), mode='constant')
         table = pad.cumsum(0).cumsum(1)
         h, w = a.shape
         ys = np.arange(h)
@@ -270,6 +286,108 @@ def key_out_backdrop(rgb: np.ndarray, through: bool = True) -> tuple[np.ndarray,
         'fringePixels': int(band.sum()),
     }
     return rgba, stats
+
+
+# ---------------------------------------------------------------------------
+# Despill
+# ---------------------------------------------------------------------------
+
+# Order 013 §3. The backdrop does not only touch the edges. It lights the whole
+# model, so every surface comes back carrying a little magenta: white housewrap
+# reads lavender, grey siding in shadow reads pink.
+#
+# Magenta is the one colour that raises red and blue together and leaves green
+# alone, so the backdrop's share of a pixel is the amount by which red and blue
+# BOTH stand above green. Taking that same amount off red and off blue turns a
+# grey neutral and leaves every other colour its character, because the
+# distance between red and blue never moves: the cream siding keeps its warmth,
+# the roses keep their red, the soil keeps its rust.
+#
+# One thing the amount alone cannot settle is a grey wall under heavy spill
+# against a flower that is honestly violet: both raise red and blue over green,
+# and measured on these renders they overlap outright - housewrap in shadow
+# reaches 0.22 of its own brightness, lavender petals start at 0.11.
+#
+# What does tell them apart is how fast the magenta itself changes from pixel
+# to pixel. Light reflected off the backdrop lands on a surface evenly, so it
+# drifts slowly across a wall, across a roof, and across the seam where the two
+# meet. Colour that belongs to the model does not: a petal sits against a leaf,
+# a rose against foliage, and the reading swings from one pixel to the next.
+#
+# So a pixel is corrected in full when its magenta is slight for its brightness
+# OR when the magenta around it is even, and the correction fades out only
+# where the picture is both strongly magenta and finely coloured.
+#
+# Measured over the five renders. Share of brightness: roof 0.07, shaded
+# siding 0.09, housewrap 0.10 to 0.22, lavender 0.11 to 0.20. Unevenness of
+# that share over a 13px window, in 255ths: shaded siding 4, roofing felt 5,
+# housewrap 5, the dark seam under the eaves 5, roses 12 to 34, lavender 18
+# to 41.
+#
+# The one case this rule would get wrong is a large, evenly purple surface.
+# Nothing in this building is one.
+DESPILL_FULL = 0.13
+DESPILL_NONE = 0.22
+EVEN_FULL = 10.0
+EVEN_NONE = 20.0
+EVEN_RADIUS = 6
+# Right against the silhouette the renderer's own edge bleed reaches further in
+# than the keyer's unmixing band, and a surface seen edge-on catches the
+# backdrop at a grazing angle, so the last few pixels of a white fascia come
+# back at three times the magenta of the wall behind them. Nothing on this lot
+# is honestly purple within a dozen pixels of open sky, so there the magenta
+# comes out whole, whatever the two readings above say.
+EDGE_REACH = 12
+# Stops the ratio running away in near-black pixels, where a couple of units of
+# noise would otherwise read as a huge share.
+DESPILL_FLOOR = 24.0
+
+
+def unevenness(tint: np.ndarray, weight: np.ndarray, radius: int) -> np.ndarray:
+    """How much the magenta reading moves about within a window.
+
+    Weighted by coverage so the cleared backdrop outside the building cannot
+    pass as detail and leave a pink rim along the silhouette.
+    """
+    mean, _ = box_mean(tint, weight, radius)
+    mean_square, _ = box_mean(tint * tint, weight, radius)
+    return np.sqrt(np.maximum(mean_square - mean * mean, 0.0))
+
+
+def despill(rgba: np.ndarray) -> tuple[np.ndarray, dict[str, float]]:
+    """RGBA with the backdrop's reflected magenta taken out of every surface."""
+    colour = rgba[:, :, :3].astype(np.float32)
+    red, green, blue = colour[:, :, 0], colour[:, :, 1], colour[:, :, 2]
+
+    excess = np.maximum(np.minimum(red, blue) - green, 0.0)
+    brightness = np.maximum(colour.max(2), DESPILL_FLOOR)
+    share = excess / brightness
+    by_amount = np.clip((DESPILL_NONE - share) / (DESPILL_NONE - DESPILL_FULL), 0.0, 1.0)
+
+    coverage = rgba[:, :, 3].astype(np.float32) / 255.0
+    tint = 255.0 * (np.minimum(red, blue) - green) / brightness
+    even = unevenness(tint, coverage, EVEN_RADIUS)
+    by_surface = np.clip((EVEN_NONE - even) / (EVEN_NONE - EVEN_FULL), 0.0, 1.0)
+
+    edge = (coverage < 0.98)
+    rim = dilate(edge, EDGE_REACH) & ~edge
+    strength = np.where(rim, 1.0, np.maximum(by_amount, by_surface))
+    taken = excess * strength
+
+    colour[:, :, 0] -= taken
+    colour[:, :, 2] -= taken
+    out = np.dstack([np.clip(colour, 0.0, 255.0), rgba[:, :, 3]]).astype(np.uint8)
+
+    kept = rgba[:, :, 3] >= 250
+    touched = kept & (taken >= 0.5)
+    spared = kept & (excess >= 2.0) & (strength < 0.25)
+    stats = {
+        'despilledPercent': round(float(touched.sum()) / max(int(kept.sum()), 1) * 100.0, 2),
+        'despillMean': round(float(taken[touched].mean()) if touched.any() else 0.0, 2),
+        'despillMax': round(float(taken[kept].max()) if kept.any() else 0.0, 1),
+        'sparedPercent': round(float(spared.sum()) / max(int(kept.sum()), 1) * 100.0, 2),
+    }
+    return out, stats
 
 
 # ---------------------------------------------------------------------------
@@ -362,21 +480,91 @@ def stage_order(path: Path) -> tuple[int, str]:
     return (int(match.group(1)) if match else 999, path.stem)
 
 
+MANIFEST = Path('tools/iso-manifest.json')
+
+NOTE = (
+    'Order 013 §1. The 2048px renders are not in this repository. This file '
+    'records where each one came from, its checksum, and every setting the '
+    'output depends on, so the renders can be fetched again and reprocessed '
+    'to the same pictures. Identical bytes need the library versions under '
+    'builtWith as well, because the webp encoder is free to change.'
+)
+
+
+def checksum(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open('rb') as handle:
+        for block in iter(lambda: handle.read(1 << 20), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def read_manifest(path: Path, building: str) -> tuple[dict, dict]:
+    """The whole record, and this building's entry within it."""
+    whole = json.loads(path.read_text()) if path.exists() else {}
+    whole['note'] = NOTE
+    entry = whole.setdefault('buildings', {}).setdefault(building, {})
+    return whole, entry
+
+
+def known_sources(entry: dict) -> dict[str, dict]:
+    """What the manifest already says about each render, keyed by file name."""
+    return {stage['source']: stage for stage in entry.get('stages', []) if 'source' in stage}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--source', required=True, help='folder of untouched renders')
-    parser.add_argument('--out', required=True, help='folder the game loads from')
-    parser.add_argument('--reference', default='5', help='stage every other stage is aligned onto')
-    parser.add_argument('--width', type=int, default=1536, help='output width in pixels')
-    parser.add_argument('--margin', type=int, default=24, help='breathing room around the shared crop, in source pixels')
-    parser.add_argument('--budget-kb', type=int, default=600, help='size ceiling per output file')
-    parser.add_argument('--quality', type=int, default=86, help='starting webp quality')
+    parser.add_argument('--manifest', default=str(MANIFEST), help='the record this run reads paths from and writes results to')
+    parser.add_argument('--building', default='house', help='which building in the manifest')
+    parser.add_argument('--source', help='folder of untouched renders; defaults to the manifest')
+    parser.add_argument('--out', help='folder the game loads from; defaults to the manifest')
+    parser.add_argument('--reference', help='stage every other stage is aligned onto')
+    parser.add_argument('--width', type=int, help='output width in pixels')
+    parser.add_argument('--margin', type=int, help='breathing room around the shared crop, in source pixels')
+    parser.add_argument('--budget-kb', type=int, help='size ceiling per output file')
+    parser.add_argument('--quality', type=int, help='starting webp quality')
     parser.add_argument('--keep-seen-through', action='store_true',
                         help='leave backdrop that shows through the frame opaque')
+    parser.add_argument('--no-despill', action='store_true',
+                        help='leave the backdrop\'s reflected magenta in the picture')
     args = parser.parse_args()
 
-    source = Path(args.source)
-    out = Path(args.out)
+    manifest_path = Path(args.manifest)
+    manifest, entry = read_manifest(manifest_path, args.building)
+    stored = entry.get('settings', {})
+
+    def setting(name: str, fallback):
+        chosen = getattr(args, name.replace('-', '_'), None)
+        if chosen is None or chosen is False:
+            return stored.get(name, fallback)
+        return chosen
+
+    source = Path(args.source or entry.get('originals', '~/contractor-tycoon-art/iso/house')).expanduser()
+    out = Path(args.out or entry.get('out', 'public/art/iso/house'))
+    settings = {
+        'reference': str(setting('reference', '5')),
+        'width': int(setting('width', 1536)),
+        'margin': int(setting('margin', 24)),
+        'budgetKb': int(args.budget_kb if args.budget_kb is not None else stored.get('budgetKb', 600)),
+        'quality': int(setting('quality', 86)),
+        'seenThrough': False if args.keep_seen_through else bool(stored.get('seenThrough', True)),
+        'despill': False if args.no_despill else bool(stored.get('despill', True)),
+        'hueWindow': [HUE_LO, HUE_HI],
+        'satMin': SAT_MIN,
+        'valMin': VAL_MIN,
+        'pocketHueSpread': POCKET_HUE_SPREAD,
+        'fringeRadius': FRINGE_RADIUS,
+        'backdropRadius': BACKDROP_RADIUS,
+        'minAlphaForUnmix': MIN_ALPHA_FOR_UNMIX,
+        'despillFull': DESPILL_FULL,
+        'despillNone': DESPILL_NONE,
+        'despillFloor': DESPILL_FLOOR,
+        'evenFull': EVEN_FULL,
+        'evenNone': EVEN_NONE,
+        'evenRadius': EVEN_RADIUS,
+        'edgeReach': EDGE_REACH,
+    }
+
     sources = sorted((p for p in source.glob('*.png')), key=stage_order)
     if not sources:
         print(f'no .png in {source}', file=sys.stderr)
@@ -387,18 +575,22 @@ def main() -> int:
     keyed: list[tuple[Path, Image.Image, Lot, dict[str, float]]] = []
     for path in sources:
         rgb = np.asarray(Image.open(path).convert('RGB'))
-        rgba, stats = key_out_backdrop(rgb, through=not args.keep_seen_through)
+        rgba, stats = key_out_backdrop(rgb, through=settings['seenThrough'])
+        if settings['despill']:
+            rgba, spill = despill(rgba)
+            stats.update(spill)
         image = Image.fromarray(rgba, 'RGBA')
         lot = measure_lot(rgba[:, :, 3])
         keyed.append((path, image, lot, stats))
         print(f'  keyed {path.name}: backdrop {stats["backdropPercent"]}%, '
               f'seen through the frame {stats["seenThroughPercent"]}%, '
-              f'kept enclosed {stats["keptEnclosedPixels"]} px, '
+              f'despilled {stats.get("despilledPercent", 0)}% (mean {stats.get("despillMean", 0)}, '
+              f'spared {stats.get("sparedPercent", 0)}%), '
               f'lot x {lot.left:.0f}..{lot.right:.0f} bottom {lot.bottom:.0f}')
 
-    reference = next((entry for entry in keyed if entry[0].stem.startswith(args.reference)), None)
+    reference = next((e for e in keyed if e[0].stem.startswith(settings['reference'])), None)
     if reference is None:
-        print(f'no stage starting with {args.reference!r}', file=sys.stderr)
+        print(f'no stage starting with {settings["reference"]!r}', file=sys.stderr)
         return 1
     reference_lot = reference[2]
     print(f'\naligning onto {reference[0].name}: lot width {reference_lot.width:.0f}, '
@@ -408,41 +600,67 @@ def main() -> int:
     for path, image, lot, stats in keyed:
         moved, shift = align_to(image, lot, reference_lot)
         aligned.append((path, moved, shift, stats))
-        print(f'  {path.name}: scale x{shift["scale"]:.4f}, '
+        print(f'  {path.name}: scale x{shift["scale"]:.5f}, '
               f'dx {shift["dx"]:+.1f}px, dy {shift["dy"]:+.1f}px')
 
     # One rectangle for all of them: separate crops would make the building
     # jump between stages, which is exactly what the alignment pass just fixed.
     boxes = [Image.fromarray(np.asarray(img)).getbbox() for _, img, _, _ in aligned]
-    left = max(min(b[0] for b in boxes) - args.margin, 0)
-    top = max(min(b[1] for b in boxes) - args.margin, 0)
-    right = min(max(b[2] for b in boxes) + args.margin, aligned[0][1].width)
-    bottom = min(max(b[3] for b in boxes) + args.margin, aligned[0][1].height)
+    margin = settings['margin']
+    left = max(min(b[0] for b in boxes) - margin, 0)
+    top = max(min(b[1] for b in boxes) - margin, 0)
+    right = min(max(b[2] for b in boxes) + margin, aligned[0][1].width)
+    bottom = min(max(b[3] for b in boxes) + margin, aligned[0][1].height)
     crop = (left, top, right, bottom)
     print(f'\nshared crop {crop} -> {right - left}x{bottom - top}')
 
-    height = round((bottom - top) * args.width / (right - left))
+    width = settings['width']
+    height = round((bottom - top) * width / (right - left))
     out.mkdir(parents=True, exist_ok=True)
-    report: dict[str, object] = {
+
+    was = known_sources(entry)
+    budget = settings['budgetKb'] * 1024
+    stages: list[dict] = []
+    for path, image, shift, stats in aligned:
+        final = image.crop(crop).resize((width, height), Image.LANCZOS)
+        step = stage_order(path)[0]
+        target = out / f'{step}.webp'
+        size, quality = save_within_budget(final, target, budget, settings['quality'])
+        print(f'  {target.name}: {size / 1024:.0f} KB at quality {quality}')
+        stages.append({
+            'step': step,
+            'source': path.name,
+            'url': was.get(path.name, {}).get('url'),
+            'sha256': checksum(path),
+            'sourceBytes': path.stat().st_size,
+            'file': str(target),
+            'bytes': size,
+            'quality': quality,
+            **shift,
+            **stats,
+        })
+
+    entry.update({
+        'originals': str(source).replace(str(Path.home()), '~'),
+        'out': str(out),
+        'settings': settings,
+        'builtWith': {
+            'pillow': PIL.__version__,
+            'numpy': np.__version__,
+            'webp': PIL.features.version('webp'),
+        },
         'reference': reference[0].name,
         'referenceLot': asdict(reference_lot),
         'crop': {'left': left, 'top': top, 'right': right, 'bottom': bottom},
-        'output': {'width': args.width, 'height': height},
-        'stages': [],
-    }
-
-    budget = args.budget_kb * 1024
-    for path, image, shift, stats in aligned:
-        final = image.crop(crop).resize((args.width, height), Image.LANCZOS)
-        target = out / f'{stage_order(path)[0]}.webp'
-        size, quality = save_within_budget(final, target, budget, args.quality)
-        print(f'  {target.name}: {size / 1024:.0f} KB at quality {quality}')
-        report['stages'].append({'source': path.name, 'file': target.name,
-                                 'bytes': size, 'quality': quality, **shift, **stats})
-
-    # The report belongs with the originals, not in the folder the build ships.
-    (source / 'import-report.json').write_text(json.dumps(report, indent=2) + '\n')
-    print(f'\nreport written to {source / "import-report.json"}')
+        'output': {'width': width, 'height': height},
+        'stages': stages,
+    })
+    missing = [s['source'] for s in stages if not s['url']]
+    if missing:
+        print(f'\nno download address recorded for: {", ".join(missing)}', file=sys.stderr)
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + '\n')
+    print(f'\nmanifest written to {manifest_path}')
     return 0
 
 

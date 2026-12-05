@@ -285,6 +285,13 @@ const iso = {
   /** A desktop window must not blow the house up to a billboard. */
   sceneMaxWidth: 640,
 
+  /**
+   * Order 013 §4: the share of the site band held clear above the picture, so
+   * the roof never runs into the top edge on a wide window. On a phone the
+   * sky is far deeper than this already and nothing moves.
+   */
+  topMarginPercent: 4,
+
   /** Order 012 §3-4: six seconds a stage, three at the end, 0.6s to swap. */
   stageMs: 6000,
   restMs: 3000,
