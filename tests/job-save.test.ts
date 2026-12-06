@@ -21,7 +21,6 @@ import {
   createCompany,
   createRng,
   heldTotal,
-  lateFee,
   rules,
   stageCost,
   startJob,
@@ -120,19 +119,25 @@ describe('the hours the tab was shut', () => {
   });
 
   /**
-   * Order 015 §3-4: the money is not forfeited any more. A day away over a
-   * finished house leaves the job waiting, with the fee for being late run up
-   * to its cap and every penny of the claim still collectable.
+   * Order 015 §3-4: the money is not forfeited any more. Order 016 §2 then put
+   * a floor under the waiting: a day away over a finished house comes back to
+   * a job the client has closed out itself, with the fee at its cap and every
+   * penny of the claim either banked or signed away - none of it written off.
    */
-  it('runs the late fee up to its cap but writes nothing off', () => {
+  it('comes back to a job the client closed out itself, with nothing written off', () => {
     const storage = memoryStorage();
     saveJob(startJob(createCompany()), constantRng(TWO_CARDS), 0, storage);
     const back = applyOffline(readJobSave(storage)!, cap * 1000);
 
-    expect(back.state.phase).toBe('awaiting');
-    expect(back.state.cards.length).toBeGreaterThan(0);
-    expect(lateFee(back.state)).toBe(Math.round(back.state.contract * rules.time.lateCapShare));
-    expect(heldTotal(back.state)).toBeGreaterThan(0);
+    expect(back.state.phase).toBe('settled');
+    expect(back.state.forcedHandover).toBe(true);
+    expect(back.state.cards).toHaveLength(0);
+    expect(back.state.lateFeePaid).toBe(Math.round(back.state.contract * rules.time.lateCapShare));
+    // Order 016 §2-1: what was in the tray was taken as accepted, so the
+    // contract is all there - some banked, the rest given away.
+    expect(back.state.received + back.state.cut).toBe(back.state.contract);
+    expect(back.state.cut).toBeGreaterThan(0);
+    expect(heldTotal(back.state)).toBe(0);
   });
 
   it('arrives where watching it would have', () => {

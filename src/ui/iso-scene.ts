@@ -9,12 +9,17 @@
 // Order 015 added two things to this file and nothing else: the layout hold,
 // so a card never moves out from under a thumb, and the defect claim notice,
 // which is the one thing src/site does to the player without being asked.
+//
+// Order 016 added a third: the sign over the picture that says the site has
+// stopped for want of money. It goes over the picture rather than in the
+// panel for the same reason the notice does - a line appearing down there
+// would push the cards about.
 
-import { el, setAttr } from './dom';
+import { el, setAttr, setText, toggleClass } from './dom';
 import { createLayoutHold } from './hold';
 import { injectIsoStyles } from './iso-style';
 import { createNotices } from './job-notices';
-import { createPanel } from './job-panel';
+import { createPanel, stallSign } from './job-panel';
 import { speedFromLocation } from './speed';
 import { initLanguage, language, onLanguageChange, strings } from './strings';
 import {
@@ -124,7 +129,10 @@ export function mount(root: HTMLElement): void {
 
   const layers = createLayers();
   const notices = createNotices();
-  const scene = el('div', { class: 'iso-scene' }, [layers.node, notices.node]);
+  // Order 016 §1-1: the sign that the site has stopped, over the site itself.
+  const stallTag = el('span', { class: 'job-stall-tag' });
+  const stall = el('div', { class: 'job-stall is-hidden', role: 'status' }, [stallTag]);
+  const scene = el('div', { class: 'iso-scene' }, [layers.node, stall, notices.node]);
 
   // Whatever was left behind last time, played forward to now: the house went
   // up while the tab was shut, the objections piled up with it, and any defect
@@ -178,6 +186,9 @@ export function mount(root: HTMLElement): void {
   function render(): void {
     panel.sync(state, hold.held());
     layers.show(pictureStep(state));
+    const stopped = stallSign(state);
+    if (stopped !== null) setText(stallTag, stopped);
+    toggleClass(stall, 'is-hidden', stopped === null);
   }
 
   function store(): void {

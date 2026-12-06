@@ -359,6 +359,8 @@ export const ko: StringTable = {
         `단계마다 한 번씩 ${claims}번에 나눠 받습니다. 매번 ${retained}는 유보금으로 묶입니다.`,
       start: '착공',
       jobNo: (n: number) => `${n}번째 공사`,
+      trustReason: (trust: number, change: string) => `발주처 신뢰도 ${trust} — 계약금 ${change}`,
+      trustSame: '그대로',
     },
     money: {
       cash: '현금',
@@ -382,6 +384,10 @@ export const ko: StringTable = {
       noCash: '현금 부족',
       appealSpent: '소명 완료',
     },
+    stall: {
+      stopped: '자금 부족 — 공사 중단',
+      note: '기성이 묶여 공사비가 모자랍니다. 결재함을 처리하면 공사가 다시 시작됩니다.',
+    },
     completion: {
       due: (time: string) => `준공 기한 ${time} 남음`,
       overdue: (time: string) => `준공 기한 초과 ${time}`,
@@ -390,6 +396,7 @@ export const ko: StringTable = {
     },
     account: {
       title: '준공 정산',
+      forced: '발주처 직권 준공',
       contract: '계약금',
       received: '받은 돈',
       cut: '깎인 돈',

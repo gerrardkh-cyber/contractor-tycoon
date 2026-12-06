@@ -367,6 +367,22 @@ const job = {
   deadlineMinHeight: 18,
   lateFeeSize: '15px',
 
+  /**
+   * Order 016 §1-1: the sign that says the site has stopped. It sits over the
+   * picture, not in the panel, so that a site running out of money never
+   * shoves a card out from under a thumb (order 015 §1-1) - and at the foot of
+   * the picture, clear of the defect notices that come in at the top.
+   */
+  stallBottom: 10,
+  stallPadX: 12,
+  stallPadY: 7,
+  stallTextSize: '13px',
+
+  /** Order 016 §2-2: the tag on an account the client closed out itself. */
+  forcedPadX: 9,
+  forcedPadY: 4,
+  forcedTextSize: '11px',
+
   /** The note shown the first time a card lands. Order 014 §3-5. */
   hintPadX: 11,
   hintPadY: 9,
@@ -399,6 +415,9 @@ const job = {
   accountLabelSize: '13px',
   accountValueSize: '15px',
   accountProfitSize: '24px',
+
+  /** Order 016 §3-2: the line that says what trust did to the price. */
+  offerTrustSize: '13px',
 
   /** Order 015 §2-2: the cause list each figure opens into. */
   causeIndent: 11,

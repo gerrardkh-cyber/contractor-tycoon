@@ -1,4 +1,4 @@
-// Order 015 §4-2: the four things the order asks to see.
+// Orders 015 §4-2 and 016 §6-2: the things the orders ask to see.
 //
 // The screen runs on its own clock and the cards it deals are random, so this
 // script plays rather than poses: it starts the job, waits on the DOM for the
@@ -17,7 +17,15 @@
 //     node tools/job-shots.mjs http://localhost:4173/ docs/screenshots/015
 //
 // A public address works the same way, which is how the deployed preview is
-// checked.
+// checked. The fourth argument picks scenes, which is how one order's set is
+// taken on its own:
+//
+//     node tools/job-shots.mjs <address> docs/screenshots/016 5,6,7
+//
+// Scenes 5 to 7 are order 016's, and they are played like the rest - nothing
+// is posed and no state is written into the browser by hand. Getting a site
+// to run out of money takes a dozen jobs of walking away, because that is
+// genuinely how long it takes a company to bleed down to its last stage.
 
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -294,6 +302,107 @@ await take('4', '하자 청구 알림', {
     if (!shown) return false;
     await snap('4-defect-claim-notice', (await page.locator('.job-notice-text').first().textContent()) ?? '');
     return true;
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Order 016. Three states, and the first two come out of the same habit:
+// walking away from job after job until the company cannot pay for a stage.
+// ---------------------------------------------------------------------------
+
+/** Takes the offer and waits for the account the client draws up itself. */
+async function neglectOneJob(page, budgetMs) {
+  await start(page);
+  return waitFor(page, async () => page.locator('.job-account:not(.is-hidden)').count(), budgetMs);
+}
+
+/** On to the next job of the same house. */
+async function takeNextJob(page) {
+  const next = page.locator('.job-account .iso-start');
+  if (await next.isVisible().catch(() => false)) await next.click().catch(() => {});
+  await page.waitForTimeout(150);
+}
+
+await take('6', '발주처 직권 준공 정산 화면', {
+  // Twenty times over: the date falls at thirty seconds and the cap at
+  // forty-five, so one job of touching nothing takes under a minute.
+  speed: 20,
+  play: async (page, snap) => {
+    if (!(await neglectOneJob(page, 90000))) return false;
+    const forced = page.locator('.job-account-forced:not(.is-hidden)');
+    if (!(await forced.count())) return false;
+
+    await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('button.job-account-open')].filter((b) => !b.disabled);
+      rows.forEach((row) => row.click());
+    });
+    await page.waitForTimeout(300);
+    await snap(
+      '6-forced-handover-settlement',
+      `${(await forced.textContent()) ?? ''} · ${(await page.locator('.job-profit-value').textContent()) ?? ''}`,
+    );
+    return true;
+  },
+});
+
+await take('5', '자금 부족 — 공사 중단 화면', {
+  // Four thousand times over: a job walked away from runs its ten hours in
+  // about nine seconds, and the company needs a dozen of them to bleed down
+  // to the point where a stage cannot be paid for.
+  speed: 4000,
+  tries: 4,
+  play: async (page, snap, attemptNo) => {
+    const stall = page.locator('.job-stall:not(.is-hidden)');
+    const hint = page.locator('.job-hint:not(.is-hidden)');
+    for (let jobNo = 1; jobNo <= 30; jobNo += 1) {
+      await start(page);
+      // Watch for the sign while the job runs, not only between jobs.
+      const caught = await waitFor(
+        page,
+        async () =>
+          (await stall.count()) > 0 || (await page.locator('.job-account:not(.is-hidden)').count()) > 0,
+        60000,
+      );
+      if (!caught) return false;
+      if (await stall.count()) {
+        // The one word of explanation (§1-5) belongs in this shot, so the
+        // first two attempts hold out for the company's very first stall.
+        const said = (await hint.textContent().catch(() => '')) ?? '';
+        if (attemptNo <= 2 && !said) break;
+        const cash = (await page.locator('.job-figure-value').first().textContent()) ?? '';
+        await snap(
+          '5-out-of-cash-work-stopped',
+          `job ${jobNo}, cash ${cash}, ${(await stall.textContent()) ?? ''}${said ? ` / ${said}` : ''}`,
+        );
+        return true;
+      }
+      await takeNextJob(page);
+    }
+    return false;
+  },
+});
+
+await take('7', '신뢰도 보상이 보이는 착공 전 화면', {
+  // Three hundred times over: a job is a dozen seconds, with room to answer
+  // its cards. Ten handovers inside the date lift the client's trust from 50
+  // to 70, which is where the contract goes up a tenth.
+  speed: 300,
+  tries: 3,
+  play: async (page, snap) => {
+    const trustLine = page.locator('.job-offer-trust');
+    for (let jobNo = 1; jobNo <= 14; jobNo += 1) {
+      const text = (await trustLine.textContent().catch(() => '')) ?? '';
+      if (/\+10%/.test(text)) {
+        await snap('7-trust-raises-the-contract', `job ${jobNo}: ${text}`);
+        return true;
+      }
+      await start(page);
+      // Accepting costs no cash and clears the tray at once, so every one of
+      // these handovers lands inside the date.
+      if (!(await answerAll(page, 'accept', 90000))) return false;
+      await takeNextJob(page);
+    }
+    return false;
   },
 });
 

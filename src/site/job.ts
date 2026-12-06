@@ -13,8 +13,24 @@
 // waits for the tray to be empty. What being slow costs is a fee that climbs
 // while the house is past its completion date - and a fault let go rather than
 // put right comes back as a defect claim during the next job.
+//
+// Order 016 took that one step further and made the money stop the building
+// too. A stage whose cost is not in the bank does not start: the work stands
+// still, the completion date runs on regardless, and nothing resumes until a
+// payment lands. There is no borrowing. The way out is always the same one,
+// and it always exists: accepting an objection costs no cash, so the held
+// money can be let go at any time and the site starts moving again. And if
+// nobody does anything at all, the fee runs to its cap and the client closes
+// the job out itself rather than leaving it standing there for ever.
 
-import { clockFor, rules, stageIdAt, templatesForStageOfKind } from './data';
+import {
+  clockFor,
+  contractAdjustShareFor,
+  contractFor,
+  rules,
+  stageIdAt,
+  templatesForStageOfKind,
+} from './data';
 import type { Rng } from './rng';
 import type {
   ActionResult,
@@ -112,13 +128,22 @@ function clampTrust(value: number): number {
   return Math.max(rules.trust.min, Math.min(rules.trust.max, value));
 }
 
+/**
+ * How long past the completion date the fee takes to reach its cap, which is
+ * also how long a job can hang before the client closes it out. Order 016 §2.
+ */
+export function capReachedAfterSec(state: JobState): number {
+  const clock = clockFor(state.jobNo);
+  return (clock.lateWindowSec * rules.time.lateCapShare) / clock.lateSharePerWindow;
+}
+
 // ---------------------------------------------------------------------------
 // Starting
 // ---------------------------------------------------------------------------
 
 /** A new company, with its first job already named to it. Order 014 §1-1. */
 export function createCompany(): JobState {
-  return offerJob(1, rules.job.startCash, rules.trust.start, []);
+  return offerJob(1, rules.job.startCash, rules.trust.start, [], 0);
 }
 
 function offerJob(
@@ -126,16 +151,24 @@ function offerJob(
   cash: number,
   trust: number,
   defectsDue: readonly PendingDefect[],
+  stallsBefore: number,
 ): JobState {
   return {
     jobNo,
     phase: 'offered',
     cash,
     trust,
-    contract: rules.job.contract,
+    // Order 016 §3: what the client thinks of us is now in the price. The
+    // construction cost is a share of this, so the margin before objections
+    // is the same on a dear job as on a cheap one.
+    contract: contractFor(trust),
     stage: 0,
     stageElapsedSec: 0,
     elapsedSec: 0,
+    stagePaid: false,
+    stallCount: 0,
+    stalledSec: 0,
+    stallsBefore,
     cards: [],
     claims: [],
     settled: [],
@@ -145,6 +178,7 @@ function offerJob(
     received: 0,
     cut: 0,
     lateFeePaid: 0,
+    forcedHandover: false,
     lateCauseTemplateId: null,
     defectsDue,
     defectsRaised: [],
@@ -161,7 +195,7 @@ export function startJob(state: JobState): JobState {
   next.stage = 0;
   next.stageElapsedSec = 0;
   next.elapsedSec = 0;
-  spendStageCost(next);
+  enterStage(next);
   return next;
 }
 
@@ -171,20 +205,43 @@ export function startJob(state: JobState): JobState {
  */
 export function nextJob(state: JobState): JobState {
   if (state.phase !== 'settled') return state;
-  return offerJob(state.jobNo + 1, state.cash, state.trust, state.defectsRaised);
+  return offerJob(
+    state.jobNo + 1,
+    state.cash,
+    state.trust,
+    state.defectsRaised,
+    state.stallsBefore + state.stallCount,
+  );
 }
 
 /**
- * Order 014 §1-2: cash never goes below zero. A stage is not a button, so
- * there is nothing to disable - it takes what is there and the work carries
- * on, which is the same answer the rest of the order gives: the building
- * never stops, only the money does.
+ * Starting a stage. Order 016 §1 replaced 014's answer to a stage that cannot
+ * be afforded: the cost is no longer taken in part. Either the whole of it is
+ * in the bank and the work starts, or the work does not start at all and the
+ * site stands still with the clock running.
  */
-function spendStageCost(next: Draft): void {
+function enterStage(next: Draft): void {
+  next.stagePaid = false;
+  if (payForStage(next)) return;
+  // One stall, counted once, however long it lasts. §1-5 reads the first of
+  // these to decide whether the player has been told what is happening.
+  next.stallCount += 1;
+}
+
+/**
+ * Pays for the stage in hand if the money is there. Called again on every
+ * step and after every payment, which is what order 016 §1-2 means by
+ * resuming "the moment" the cash is enough: no button, no delay.
+ */
+function payForStage(next: Draft): boolean {
+  if (next.stagePaid) return true;
+  if (next.phase !== 'building') return false;
   const due = stageCost(next.contract);
-  const paid = Math.min(due, next.cash);
-  next.cash -= paid;
-  next.buildSpent += paid;
+  if (next.cash < due) return false;
+  next.cash -= due;
+  next.buildSpent += due;
+  next.stagePaid = true;
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -222,7 +279,10 @@ export function advance(state: JobState, dtSec: number, rng: Rng): JobState {
  * that nobody is answering.
  */
 function nextBoundary(next: Draft, left: number): number {
-  let soonest = next.phase === 'building' ? stageSecOf(next) - next.stageElapsedSec : left;
+  // A stalled site has no stage end coming: nothing is being built, and the
+  // only thing that can change is the money. Order 016 §1.
+  let soonest =
+    next.phase === 'building' && next.stagePaid ? stageSecOf(next) - next.stageElapsedSec : left;
 
   for (const card of next.cards) {
     if (card.fixingLeftSec !== null && card.fixingLeftSec < soonest) soonest = card.fixingLeftSec;
@@ -230,6 +290,10 @@ function nextBoundary(next: Draft, left: number): number {
   for (const defect of next.defectsDue) {
     if (defect.dueInSec < soonest) soonest = defect.dueInSec;
   }
+  // Order 016 §2: the moment the fee reaches its cap the client closes the job
+  // out, so a long absence has to stop there rather than step straight over it.
+  const toCap = deadlineSecOf(next) + capReachedAfterSec(next) - next.elapsedSec;
+  if (toCap > 0 && toCap < soonest) soonest = toCap;
   // Floats land a hair short of a boundary often enough to matter over a day;
   // a step that small would spend the loop's budget doing nothing.
   return Math.max(soonest, 1e-6);
@@ -249,13 +313,24 @@ function tick(next: Draft, step: number, rng: Rng): void {
   chargeDefectsDue(next, step);
 
   if (next.phase === 'building') {
-    next.stageElapsedSec += step;
-    if (next.stageElapsedSec >= stageSecOf(next)) endStage(next, rng);
+    // A defect claim can have taken the stage money away again, so whether
+    // this stage is under way is asked afresh every step.
+    payForStage(next);
+    if (next.stagePaid) {
+      next.stageElapsedSec += step;
+      if (next.stageElapsedSec >= stageSecOf(next)) endStage(next, rng);
+    } else {
+      next.stalledSec += step;
+    }
   }
   next.elapsedSec += step;
 
   bankWhatIsClear(next);
+  // Order 016 §1-2: a payment that has just landed starts the site moving in
+  // the same breath, which is why this is read after the banking and not before.
+  payForStage(next);
   closeIfClear(next);
+  forceCloseIfCapped(next, rng);
 }
 
 /**
@@ -286,7 +361,7 @@ function endStage(next: Draft, rng: Rng): void {
   } else {
     next.stage = stage + 1;
     next.stageElapsedSec = 0;
-    spendStageCost(next);
+    enterStage(next);
   }
 }
 
@@ -299,15 +374,20 @@ function drawCards(next: Draft, stage: number, rng: Rng): Loose<Card>[] {
   const wanted = pickCount(rng, next.trust);
   if (wanted === 0) return [];
 
-  // Nothing already in the tray is raised twice: two identical cards side by
-  // side read as a bug, whatever the client would really do.
+  // Order 016 §4: no wording is used twice in one job, not just twice at one
+  // time. The deck is twelve cards and a job can draw more than that, so the
+  // draw falls back on a wording already used only once there is nothing left
+  // to say - and even then it will not stand the same card in the tray twice,
+  // because two identical rows side by side read as a bug.
   const open = new Set(next.cards.map((card) => card.templateId));
+  const used = new Set([...open, ...next.settled.map((entry) => entry.templateId)]);
 
   const drawn: Loose<Card>[] = [];
   for (let i = 0; i < wanted; i += 1) {
-    const taken = pickTemplate(stage, open, rng);
+    const taken = pickTemplate(stage, used, open, rng);
     if (!taken) break;
     open.add(taken.id);
+    used.add(taken.id);
     drawn.push({
       uid: next.nextCardUid,
       templateId: taken.id,
@@ -351,12 +431,26 @@ function pickCount(rng: Rng, trust: number): number {
  * its weight goes to the others - which is what happens at handover, where
  * there is no honest fault of the stage's own to reach for.
  */
-function pickTemplate(stage: number, open: Set<string>, rng: Rng): CardTemplate | undefined {
+function pickTemplate(
+  stage: number,
+  used: Set<string>,
+  open: Set<string>,
+  rng: Rng,
+): CardTemplate | undefined {
+  // Two nets. The first is order 016 §4: nothing this job has already said.
+  // The second is what is left when that runs dry - a wording already used and
+  // dealt with may come round again, but never one still standing in the tray,
+  // which GDD v2 §6 rules out outright. With both empty the client has nothing
+  // new to raise and raises nothing.
+  return pickFrom(stage, used, rng) ?? pickFrom(stage, open, rng);
+}
+
+function pickFrom(stage: number, barred: Set<string>, rng: Rng): CardTemplate | undefined {
   const pools: { weight: number; pool: readonly CardTemplate[] }[] = [];
   for (const kind of KIND_ORDER) {
     const weight = rules.cards.kindWeights[kind] ?? 0;
     if (!(weight > 0)) continue;
-    const pool = templatesForStageOfKind(stage, kind).filter((card) => !open.has(card.id));
+    const pool = templatesForStageOfKind(stage, kind).filter((card) => !barred.has(card.id));
     if (pool.length === 0) continue;
     pools.push({ weight, pool });
   }
@@ -403,17 +497,73 @@ function bankWhatIsClear(next: Draft): void {
  */
 function closeIfClear(next: Draft): void {
   if (next.phase !== 'awaiting' || next.cards.length > 0) return;
+  handOver(next);
+}
 
+/**
+ * Handing the house over: the retention goes in, the fee for being late comes
+ * out, and the job is done.
+ *
+ * The client thinks better of a contractor who finished on time and no better
+ * at all of one who did not: GDD v2 §9 states the gain as "+2 on a handover
+ * inside the date", and the figure is named `completedInTime` in the data for
+ * the same reason. Order 016 §3 turns trust into money, so which of the two
+ * readings of 015 this is matters now in a way it did not before - a job
+ * walked away from must not earn the client's confidence.
+ */
+function handOver(next: Draft): void {
   const retention = next.claims.reduce((sum, claim) => sum + claim.retention, 0);
   next.cash += retention;
   next.received += retention;
 
-  const fee = feeFor(next, overrunSec(next));
+  const overrun = overrunSec(next);
+  const fee = feeFor(next, overrun);
   next.lateFeePaid = fee;
   next.cash = Math.max(0, next.cash - fee);
 
-  next.trust = clampTrust(next.trust + rules.trust.completedInTime);
+  if (overrun <= 0) next.trust = clampTrust(next.trust + rules.trust.completedInTime);
   next.phase = 'settled';
+}
+
+/**
+ * Order 016 §2: the fee has reached its cap, so there is nothing left for the
+ * client to gain by waiting. It closes the job out itself - every objection
+ * still standing is taken as accepted, with the cut that goes with it - and
+ * the account is drawn up.
+ *
+ * This is the one thing that makes every job end. Order 016 §1 can leave a
+ * site standing still with no cash to start the next stage, and a player who
+ * never touches the tray would otherwise be left with a house that is never
+ * finished and a job that never settles.
+ */
+function forceCloseIfCapped(next: Draft, rng: Rng): void {
+  if (next.phase !== 'building' && next.phase !== 'awaiting') return;
+  if (overrunSec(next) < capReachedAfterSec(next)) return;
+
+  next.forcedHandover = true;
+  for (const card of [...next.cards]) acceptCard(next, card.uid, rng);
+  bankWhatIsClear(next);
+  handOver(next);
+}
+
+/**
+ * Accepting one objection: the cut comes off the stage it was raised against,
+ * and the card goes. Shared by the player's own accept and by the client's
+ * closing the job out for him (order 016 §2).
+ */
+function acceptCard(next: Draft, uid: number, rng: Rng): void {
+  const card = next.cards.find((entry) => entry.uid === uid);
+  if (!card) return;
+  const claim = next.claims.find((entry) => entry.stage === card.stage);
+  // Never take more off a stage than the stage still holds. "Signed away"
+  // has to be money that was really taken, or the ledger stops adding up to
+  // the contract. The given numbers never reach this - at most 2.4% off an
+  // 18% payment - but the numbers live in data and data moves.
+  const taken = claim ? Math.min(card.acceptCut, Math.max(0, claim.progress - claim.cut)) : 0;
+  if (claim) claim.cut += taken;
+  next.cut += taken;
+  card.acceptCut = taken;
+  resolve(next, uid, 'accept', rng);
 }
 
 /** What the late fee comes to for a given overrun. Order 015 §3-4. */
@@ -466,8 +616,10 @@ function resolve(next: Draft, uid: number, action: CardAction, rng: Rng): void {
   });
 
   // Order 015 §2-3: when the handover is already late, the card that leaves
-  // the tray last is the one that held it up.
-  if (next.phase === 'awaiting' && overrunSec(next) > 0) {
+  // the tray last is the one that held it up. Order 016 §1 added a second way
+  // to be late - a site standing still for want of the cash this card is
+  // holding - so a card cleared during the build counts the same way.
+  if (next.phase !== 'settled' && overrunSec(next) > 0) {
     next.lateCauseTemplateId = card.templateId;
   }
 
@@ -483,6 +635,17 @@ function resolve(next: Draft, uid: number, action: CardAction, rng: Rng): void {
 // ---------------------------------------------------------------------------
 // Answering a card
 // ---------------------------------------------------------------------------
+
+/**
+ * What follows a card leaving the tray: the claim it was holding is paid, the
+ * site starts moving again if that payment covers the stage it was waiting for
+ * (order 016 §1-2), and the house is handed over if there is nothing left.
+ */
+function settleUp(next: Draft): void {
+  bankWhatIsClear(next);
+  payForStage(next);
+  closeIfClear(next);
+}
 
 export function canAct(state: JobState, card: Card, action: CardAction): boolean {
   if (state.phase !== 'building' && state.phase !== 'awaiting') return false;
@@ -516,26 +679,15 @@ export function act(state: JobState, uid: number, action: CardAction, rng: Rng):
   }
 
   if (action === 'accept') {
-    const claim = next.claims.find((entry) => entry.stage === card.stage);
-    // Never take more off a stage than the stage still holds. "Signed away"
-    // has to be money that was really taken, or the ledger stops adding up to
-    // the contract. The given numbers never reach this - at most 2.4% off an
-    // 18% payment - but the numbers live in data and data moves.
-    const taken = claim ? Math.min(card.acceptCut, Math.max(0, claim.progress - claim.cut)) : 0;
-    if (claim) claim.cut += taken;
-    next.cut += taken;
-    card.acceptCut = taken;
-    resolve(next, uid, 'accept', rng);
-    bankWhatIsClear(next);
-    closeIfClear(next);
+    acceptCard(next, uid, rng);
+    settleUp(next);
     return { state: next, appeal: null };
   }
 
   const won = rng.next() < (rules.cards.appealOdds[card.kind] ?? 0);
   if (won) {
     resolve(next, uid, 'appeal', rng);
-    bankWhatIsClear(next);
-    closeIfClear(next);
+    settleUp(next);
   } else {
     card.appealFailed = true;
     next.trust = clampTrust(next.trust + rules.trust.appealFail);
@@ -640,6 +792,40 @@ export function lateFee(state: JobState): number {
 /** True while the house is built but not signed off. Order 015 §3-4. */
 export function isAwaiting(state: JobState): boolean {
   return state.phase === 'awaiting';
+}
+
+/**
+ * True while the site is standing still because the next stage cannot be paid
+ * for. Order 016 §1-1: the screen says so, in as many words.
+ */
+export function isStalled(state: JobState): boolean {
+  return state.phase === 'building' && !state.stagePaid;
+}
+
+/** What the stage now waiting to start costs. Order 016 §1-1. */
+export function stageCostOf(state: JobState): number {
+  return stageCost(state.contract);
+}
+
+/**
+ * Order 016 §1-5: the one word of explanation, said while the very first stall
+ * this company has ever had is going on, and never again.
+ */
+export function showsStallNote(state: JobState): boolean {
+  return isStalled(state) && state.stallsBefore === 0 && state.stallCount === 1;
+}
+
+/** Order 016 §2: the client closed this job out itself at the fee's cap. */
+export function wasForcedHandover(state: JobState): boolean {
+  return state.forcedHandover;
+}
+
+/**
+ * Order 016 §3: how far trust has moved this job's price off the standard
+ * contract - a tenth up, a tenth down, or nothing at all.
+ */
+export function contractAdjustShare(state: JobState): number {
+  return contractAdjustShareFor(state.trust);
 }
 
 export function cardsForStage(state: JobState, stage: number): readonly Card[] {

@@ -1,4 +1,4 @@
-// Order 015 §3-6: the balance pass, measured.
+// Orders 015 §3-6 and 016 §5: the balance pass, measured.
 //
 // Five ways of playing, each the whole of one habit, run against the same
 // src/site the game runs on with the same seeded roll - so a figure in these
@@ -10,7 +10,11 @@
 //      the real clock (12 minutes a stage) and the one carrying the defect
 //      claims the first job left behind.
 //   B. ten jobs in a row, 100 times, with the client trust carried from one to
-//      the next. Reports the profit across jobs 2-10 and the cash at the end.
+//      the next. Order 016 §5-2 asks this table for six more things: the cash
+//      after ten, the trust at the end, the average contract (which trust now
+//      moves), how often and how long the site stood still for want of money,
+//      how often the client closed the job out itself, and how often the
+//      company was left without a penny.
 //
 //     npx vite-node tools/job-sim.ts [runsA] [runsB]
 
@@ -18,6 +22,7 @@ import {
   act,
   advance,
   canAct,
+  capReachedAfterSec,
   createCompany,
   createRng,
   defectWindowSec,
@@ -47,12 +52,6 @@ function clockOf(state: JobState) {
   return state.jobNo <= 1 ? rules.time.firstJob : rules.time.laterJobs;
 }
 
-/** How long the house has to stand there before the fee reaches its cap. */
-function capReachedAfterSec(state: JobState): number {
-  const clock = clockOf(state);
-  return (clock.lateWindowSec * rules.time.lateCapShare) / clock.lateSharePerWindow;
-}
-
 /**
  * What this habit does with one card. null means leave it where it is.
  *
@@ -75,8 +74,12 @@ function choose(state: JobState, card: Card, style: Style): 'fix' | 'appeal' | '
       return 'accept';
     case 'appeal':
       return card.appealFailed ? 'accept' : 'appeal';
+    // Order 016 §2 made walking away mean exactly that: the player touches
+    // nothing at all, and the client closes the job out itself when the fee
+    // for being late can grow no further. 015 had to press accept at the cap
+    // to get the job to end, which was never what "walk away" meant.
     case 'idle':
-      return 'accept';
+      return null;
   }
 }
 
@@ -90,6 +93,13 @@ interface JobResult {
   cut: number;
   trustAfter: number;
   brokeFlat: boolean;
+  /** Order 016 §3: what trust made this job worth. */
+  contract: number;
+  /** Order 016 §1: how often and how long the site stood still. */
+  stalls: number;
+  stalledSec: number;
+  /** Order 016 §2: the client drew the account up itself. */
+  forced: boolean;
 }
 
 /** Plays one job to its settlement and reports what it was worth. */
@@ -112,6 +122,9 @@ function playJob(offered: JobState, style: Style, rng: Rng): { state: JobState; 
     state = advance(state, clockOf(state).deadlineSec + capReachedAfterSec(state) + step, rng);
     note();
   }
+
+  // A stalled site (order 016 §1) can sit through the whole of the slack and
+  // then the whole of the fee's climb, so the budget has to cover both.
 
   // Room for the build, the whole of the slack, and the fee's climb to its cap.
   const budget = stageSecOf(state) * stageCount() + capReachedAfterSec(state) + defectWindowSec();
@@ -144,6 +157,10 @@ function playJob(offered: JobState, style: Style, rng: Rng): { state: JobState; 
       cut: state.cut,
       trustAfter: state.trust,
       brokeFlat,
+      contract: state.contract,
+      stalls: state.stallCount,
+      stalledSec: state.stalledSec,
+      forced: state.forcedHandover,
     },
   };
 }
@@ -254,10 +271,21 @@ const columnsB: [string, number][] = [
   ['best job', 10],
   ['worst run', 10],
   ['cash after 10', 14],
-  ['cards/job', 10],
+  ['contract', 10],
   ['trust after', 12],
+  ['stalls/run', 11],
+  ['stalled', 10],
+  ['forced', 8],
   ['flat broke', 11],
 ];
+
+/** Hours and minutes, for a figure that can run to a working day. */
+function spell(sec: number): string {
+  if (sec < 1) return '0';
+  const minutes = Math.round(sec / 60);
+  if (minutes < 60) return `${minutes}m`;
+  return `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}`;
+}
 
 const rowsB: string[][] = [];
 for (const style of STYLES) {
@@ -265,7 +293,11 @@ for (const style of STYLES) {
   const runMeans: number[] = [];
   const finalCash: number[] = [];
   const finalTrust: number[] = [];
-  const cardsPerJob: number[] = [];
+  const contracts: number[] = [];
+  const stallsPerRun: number[] = [];
+  const stalledPerRun: number[] = [];
+  let forcedJobs = 0;
+  let jobsPlayed = 0;
   let brokeRuns = 0;
 
   for (let run = 0; run < runsB; run += 1) {
@@ -273,10 +305,16 @@ for (const style of STYLES) {
     let offered = createCompany();
     const mine: number[] = [];
     let broke = false;
+    let stalls = 0;
+    let stalled = 0;
     for (let jobNo = 1; jobNo <= JOBS_B; jobNo += 1) {
       const played = playJob(offered, style.id, rng);
       if (played.result.brokeFlat) broke = true;
-      cardsPerJob.push(played.result.cards);
+      jobsPlayed += 1;
+      if (played.result.forced) forcedJobs += 1;
+      stalls += played.result.stalls;
+      stalled += played.result.stalledSec;
+      contracts.push(played.result.contract);
       if (jobNo > 1) {
         mine.push(played.result.share);
         everyShare.push(played.result.share);
@@ -288,6 +326,8 @@ for (const style of STYLES) {
       offered = nextJob(played.state);
     }
     runMeans.push(mean(mine));
+    stallsPerRun.push(stalls);
+    stalledPerRun.push(stalled);
     if (broke) brokeRuns += 1;
   }
 
@@ -298,8 +338,11 @@ for (const style of STYLES) {
     pct(Math.max(...everyShare)),
     pct(Math.min(...runMeans)),
     money(mean(finalCash)),
-    mean(cardsPerJob).toFixed(1),
+    money(mean(contracts)),
     mean(finalTrust).toFixed(0),
+    mean(stallsPerRun).toFixed(2),
+    spell(mean(stalledPerRun)),
+    `${Math.round((forcedJobs / Math.max(jobsPlayed, 1)) * 100)}%`,
     `${Math.round((brokeRuns / runsB) * 100)}%`,
   ]);
 }

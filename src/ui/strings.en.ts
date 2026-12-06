@@ -363,6 +363,9 @@ export const strings = {
         `Paid in ${claims} claims, one a stage. ${retained} of each is held back.`,
       start: 'Start work',
       jobNo: (n: number) => `Job ${n}`,
+      /** Order 016 §3-2: why this job is worth what it is worth. */
+      trustReason: (trust: number, change: string) => `Client trust ${trust} — contract ${change}`,
+      trustSame: 'as standard',
     },
     money: {
       cash: 'Cash',
@@ -386,6 +389,11 @@ export const strings = {
       noCash: 'Not enough cash',
       appealSpent: 'Already explained',
     },
+    /** Order 016 §1: the site has run out of money and stopped. */
+    stall: {
+      stopped: 'Out of cash — work stopped',
+      note: 'The claims are held and the construction cost is short. Clear the approvals tray and the work starts again.',
+    },
     /** Order 015 §1-2 and §3-4: the completion date, and the cost of missing it. */
     completion: {
       due: (time: string) => `Handover due in ${time}`,
@@ -396,6 +404,8 @@ export const strings = {
     /** Order 015 §2: the settlement, and what is behind each figure. */
     account: {
       title: 'Final account',
+      /** Order 016 §2-2: the client did not wait to be handed the house. */
+      forced: 'Closed out by the client',
       contract: 'Contract',
       received: 'Collected',
       cut: 'Signed away',

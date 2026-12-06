@@ -24,7 +24,9 @@ export type CardAction = 'fix' | 'appeal' | 'accept';
  * Where the job is.
  *
  *   offered  - the client has named this contractor; nothing has started.
- *   building - the five stages are being worked, one after another.
+ *   building - the five stages are being worked, one after another. Order 016
+ *              §1: a stage whose cost is not in the bank does not start, and
+ *              the work stands still until a payment comes in.
  *   awaiting - every stage is built, and the tray is not empty, so the house
  *              is not handed over yet. Order 015 §3-4. The clock runs on, and
  *              past the completion date it costs money to stand here.
@@ -123,6 +125,19 @@ export interface JobState {
   /** Seconds since work started, which the completion date is read against. */
   readonly elapsedSec: number;
 
+  /**
+   * Order 016 §1: whether this stage's construction cost has been paid. False
+   * means the work has not begun and will not until the cash is there, which
+   * is the sign the screen puts over the site: out of cash, work stopped.
+   */
+  readonly stagePaid: boolean;
+  /** How many times this job has stood still for want of cash. */
+  readonly stallCount: number;
+  /** Seconds this job spent standing still. The completion date ran on. */
+  readonly stalledSec: number;
+  /** Stalls in this company's earlier jobs, so the one word of warning (§1-5) is said once. */
+  readonly stallsBefore: number;
+
   readonly cards: readonly Card[];
   readonly claims: readonly Claim[];
   readonly settled: readonly SettledCard[];
@@ -140,6 +155,11 @@ export interface JobState {
 
   /** The fee for a late handover, settled at handover. Order 015 §3-4. */
   readonly lateFeePaid: number;
+  /**
+   * Order 016 §2: the fee reached its cap and the client closed the job out
+   * itself, accepting whatever was still in the tray. No job can hang for ever.
+   */
+  readonly forcedHandover: boolean;
   /** The last card to leave the tray when the handover was already late. */
   readonly lateCauseTemplateId: string | null;
 

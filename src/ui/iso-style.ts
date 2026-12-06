@@ -149,13 +149,16 @@ button{font:inherit;color:inherit}
    make this row taller or shorter than it was. Order 015 §1-2. */
 .job-deadline.is-late{color:${c.bad};font-weight:700;font-size:${j.lateFeeSize}}
 
-/* Said once, the first time a card ever lands. Order 014 §3-5. */
+/* Said once, the first time a card ever lands. Order 014 §3-5 - and, order 016
+   §1-5, once more the first time the site runs out of money, which is the same
+   line in a louder colour because this one asks the player to act. */
 .job-hint{
   margin:0;padding:${j.hintPadY}px ${j.hintPadX}px;
   background:${c.blueprintPaper};border-left:${s.accentBar}px solid ${c.blueprint};
   border-radius:${s.radiusSmall}px;
   font-size:${f.small};color:${c.text};
 }
+.job-hint.is-urgent{border-left-color:${c.warn}}
 
 .job-section-title{
   margin:0;font-size:${j.sectionTitleSize};font-weight:600;
@@ -176,6 +179,15 @@ button{font:inherit;color:inherit}
   font-variant-numeric:tabular-nums;line-height:1.1;
 }
 .job-offer-terms{margin:0;font-size:${f.small};color:${c.textDim};max-width:${s.siteMinWidth}px}
+
+/* Order 016 §3-2: what the client thinks of us, and what it is worth on this
+   contract, said in one line before a spade goes in. */
+.job-offer-trust{
+  margin:0;font-size:${j.offerTrustSize};color:${c.textDim};
+  font-variant-numeric:tabular-nums;
+}
+.job-offer-trust.is-good{color:${c.good};font-weight:600}
+.job-offer-trust.is-bad{color:${c.warn};font-weight:600}
 
 /* The tray itself. It takes what the panel has left and scrolls inside it. */
 .job-tray{display:flex;flex-direction:column;gap:${s.gapSmall}px;flex:1 1 auto;min-height:0}
@@ -335,6 +347,14 @@ button.job-account-open:disabled .job-chevron{opacity:0}
   font-variant-numeric:tabular-nums;
 }
 
+/* Order 016 §2-2: an account the client drew up itself. */
+.job-account-forced{
+  align-self:flex-start;
+  padding:${j.forcedPadY}px ${j.forcedPadX}px;border-radius:${s.radiusPill}px;
+  background:${c.scrim};border:${s.hairline}px solid ${c.bad};
+  font-size:${j.forcedTextSize};font-weight:700;letter-spacing:.04em;color:${c.bad};
+}
+
 /* Order 015 §2-4: the worst of it, straight above the profit. */
 .job-worst{
   margin:0;padding:${j.worstPadY}px 0;
@@ -352,6 +372,24 @@ button.job-account-open:disabled .job-chevron{opacity:0}
 }
 .job-profit-value.is-good{color:${c.good}}
 .job-profit-value.is-bad{color:${c.bad}}
+
+/* ------------------------------------------------------------------ */
+/* Order 016 §1-1: the site has stopped for want of money.            */
+/* ------------------------------------------------------------------ */
+/* Over the picture, where the work is - and nowhere near the tray, because a
+   line appearing in the panel is the very thing order 015 §1-1 forbids. At the
+   foot of the picture, so the defect notices keep the top to themselves. */
+.job-stall{
+  position:absolute;bottom:${j.stallBottom}px;left:${s.pad}px;right:${s.pad}px;
+  display:flex;justify-content:center;pointer-events:none;z-index:1;
+}
+.job-stall-tag{
+  padding:${j.stallPadY}px ${j.stallPadX}px;border-radius:${s.radiusPill}px;
+  background:${c.scrim};border:${s.hairline}px solid ${c.warn};
+  box-shadow:0 ${s.shadowDrop}px ${s.shadowBlur}px ${c.shadow};
+  font-size:${j.stallTextSize};font-weight:700;color:${c.warn};
+  white-space:nowrap;
+}
 
 /* ------------------------------------------------------------------ */
 /* Order 015 §3-3: the defect claim notice.                           */

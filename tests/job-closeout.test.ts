@@ -10,6 +10,7 @@ import { describe, it, expect } from 'vitest';
 import {
   act,
   advance,
+  capReachedAfterSec,
   cardTemplates,
   createCompany,
   createRng,
@@ -128,8 +129,14 @@ describe('waiting for completion', () => {
     expect(heldTotal(state)).toBeGreaterThan(0);
   });
 
-  it('keeps waiting however long the tray stays full', () => {
-    const state = advance(toHandover(), rules.offline.maxSec, constantRng(TWO_CARDS));
+  /**
+   * Order 015 left this wait open-ended; order 016 §2 put an end on it at the
+   * point where the fee can grow no further. Up to there, nothing has changed.
+   */
+  it('keeps waiting as long as the fee is still climbing', () => {
+    const start = toHandover();
+    const until = rules.time.firstJob.deadlineSec + capReachedAfterSec(start) - start.elapsedSec;
+    const state = advance(start, until - 1, constantRng(TWO_CARDS));
     expect(state.phase).toBe('awaiting');
     expect(state.cards.length).toBeGreaterThan(0);
   });
@@ -161,8 +168,10 @@ describe('money the client is sitting on', () => {
     let state = advance(started(), rules.time.firstJob.stageSec, constantRng(TWO_CARDS));
     expect(heldTotal(state)).toBe(PROGRESS);
 
-    // Two days of nothing being done. 014 would have written this money off.
-    state = advance(state, rules.offline.maxSec, constantRng(TWO_CARDS));
+    // Everything but the last second of the longest wait there is. 014 would
+    // have written this money off well before here.
+    const until = rules.time.firstJob.deadlineSec + capReachedAfterSec(state) - state.elapsedSec;
+    state = advance(state, until - 1, constantRng(TWO_CARDS));
     expect(state.phase).toBe('awaiting');
     expect(heldTotal(state)).toBeGreaterThan(0);
 
@@ -170,6 +179,7 @@ describe('money the client is sitting on', () => {
       state = act(state, card.uid, 'accept', constantRng(TWO_CARDS)).state;
     }
     expect(state.phase).toBe('settled');
+    expect(state.forcedHandover).toBe(false);
     // Every penny of the contract is accounted for: banked or signed away.
     expect(state.received + state.cut).toBe(CONTRACT);
   });
@@ -201,6 +211,9 @@ describe('the fee for handing over late', () => {
     return state;
   }
 
+  /** The last moment before order 016 §2 takes the job out of the tray. */
+  const CAP_SEC = capReachedAfterSec(started());
+
   it('is nothing at all while the date is still ahead', () => {
     const state = advance(started(), rules.time.firstJob.stageSec, constantRng(TWO_CARDS));
     expect(lateFee(state)).toBe(0);
@@ -217,9 +230,20 @@ describe('the fee for handing over late', () => {
     expect(lateFee(heldPastTheDate(lateWindowSec / 2))).toBe(Math.round(perWindow / 2));
   });
 
-  it('stops at the cap, however long the tray stays full', () => {
+  it('stops at the cap, which is also where the client steps in', () => {
     const cap = Math.round(CONTRACT * rules.time.lateCapShare);
-    expect(lateFee(heldPastTheDate(rules.offline.maxSec))).toBe(cap);
+    // A second short of the cap the fee is still climbing, and all but there.
+    expect(lateFee(heldPastTheDate(CAP_SEC - 1))).toBeLessThan(cap);
+    expect(lateFee(heldPastTheDate(CAP_SEC - 1))).toBeGreaterThan(cap * 0.99);
+    // Order 016 §2: at the cap the fee can grow no further, so the client
+    // closes the job out rather than leaving the house standing there - and
+    // two days later the figure is the same as it was at that moment.
+    for (const away of [CAP_SEC, rules.offline.maxSec]) {
+      const closed = advance(started(), rules.time.firstJob.deadlineSec + away, constantRng(TWO_CARDS));
+      expect(closed.phase).toBe('settled');
+      expect(closed.forcedHandover).toBe(true);
+      expect(closed.lateFeePaid).toBe(cap);
+    }
   });
 
   it('comes off the settlement, and out of the cash, when the house is handed over', () => {

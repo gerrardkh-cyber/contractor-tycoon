@@ -26,6 +26,17 @@ export interface CardCountBand {
   readonly weights: readonly number[];
 }
 
+/**
+ * What the next named job is worth, at one level of trust. Order 016 §3: a
+ * client who thinks well of this contractor puts more work his way, and one
+ * who does not haggles the price down.
+ */
+export interface ContractBand {
+  /** The top of this band, read the same way as CardCountBand's. */
+  readonly maxTrust: number;
+  readonly multiplier: number;
+}
+
 export interface JobRules {
   readonly job: {
     readonly typeId: string;
@@ -62,6 +73,8 @@ export interface JobRules {
     readonly max: number;
     readonly appealFail: number;
     readonly completedInTime: number;
+    /** Order 016 §3: what trust is worth on the next contract. */
+    readonly contractByTrust: readonly ContractBand[];
   };
   readonly offline: { readonly maxSec: number };
   readonly save: { readonly autosaveSec: number };
@@ -114,6 +127,16 @@ function checkRules(raw: typeof rulesJson): JobRules {
     const weight = raw.cards.kindWeights[kind];
     if (typeof weight !== 'number' || weight < 0) fail(`job-rules.json has no usable draw weight for ${kind}`);
   }
+
+  const contractBands = raw.trust.contractByTrust;
+  if (contractBands.length === 0) fail('job-rules.json has no contract bands for the trust scale');
+  let lastContractTop = -1;
+  for (const band of contractBands) {
+    if (band.maxTrust <= lastContractTop) fail('job-rules.json has contract bands out of order');
+    lastContractTop = band.maxTrust;
+    if (!(band.multiplier > 0)) fail(`job-rules.json has an unusable contract multiplier up to ${band.maxTrust}`);
+  }
+  if (lastContractTop < raw.trust.max) fail('job-rules.json has no contract band for the top of the trust scale');
 
   const { chance, costMultiple } = raw.defects;
   if (chance < 0 || chance > 1) fail('job-rules.json has unusable defect claim odds');
@@ -168,4 +191,29 @@ export function templateById(id: string): CardTemplate | undefined {
 /** The clock this job runs on. Order 015 §3-5. */
 export function clockFor(jobNo: number): JobClock {
   return jobNo <= 1 ? rules.time.firstJob : rules.time.laterJobs;
+}
+
+/**
+ * What trust does to the price, as a multiple of the standard contract.
+ * Order 016 §3: read low band first, exactly as the card count is.
+ */
+export function contractMultiplierFor(trust: number): number {
+  const bands = rules.trust.contractByTrust;
+  for (const band of bands) {
+    if (trust <= band.maxTrust) return band.multiplier;
+  }
+  return bands[bands.length - 1]?.multiplier ?? 1;
+}
+
+/** What the next named job is worth to a client who trusts us this much. */
+export function contractFor(trust: number): number {
+  return Math.round(rules.job.contract * contractMultiplierFor(trust));
+}
+
+/**
+ * How far off the standard price this is, which is the one line the offer
+ * screen shows: nought in the middle band, and a tenth either side of it.
+ */
+export function contractAdjustShareFor(trust: number): number {
+  return contractMultiplierFor(trust) - 1;
 }

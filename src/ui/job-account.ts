@@ -22,6 +22,7 @@ import {
   overrunSec,
   profit,
   templateById,
+  wasForcedHandover,
   type Cause,
   type JobState,
   type LossKind,
@@ -106,6 +107,9 @@ function fillCauses(host: HTMLElement, causes: readonly Cause[]): void {
 
 export function createAccount(onNext: () => void): Account {
   const title = el('h2', { class: 'job-section-title' });
+  // Order 016 §2-2: the client did not wait to be handed the house. The cards
+  // it took as accepted are in the signed-away list below, like any others.
+  const forced = el('p', { class: 'job-account-forced' });
 
   const contract = row();
   const received = row('is-good');
@@ -139,7 +143,7 @@ export function createAccount(onNext: () => void): Account {
     defects.node,
   ]);
 
-  const node = el('section', { class: 'job-account' }, [title, rows, worst, profitRow, next]);
+  const node = el('section', { class: 'job-account' }, [title, forced, rows, worst, profitRow, next]);
 
   function toggle(target: OpenRow): void {
     target.open = !target.open;
@@ -175,6 +179,9 @@ export function createAccount(onNext: () => void): Account {
     sync(state: JobState): void {
       const words = strings.job.account;
       setText(title, words.title);
+
+      setText(forced, words.forced);
+      toggleClass(forced, 'is-hidden', !wasForcedHandover(state));
 
       setText(contract.label, words.contract);
       setText(contract.value, money(state.contract));

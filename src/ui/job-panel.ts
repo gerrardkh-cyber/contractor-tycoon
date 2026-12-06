@@ -7,20 +7,23 @@
 // the cards down the screen. Its text changes; its place never does.
 
 import { button, el, setAttr, setBar, setText, toggleClass } from './dom';
-import { duration, money, percent } from './format';
+import { duration, money, percent, percentSigned } from './format';
 import { createAccount } from './job-account';
 import { createTray } from './job-tray';
 import { strings } from './strings';
 import { theme } from './theme';
 import {
+  contractAdjustShare,
   deadlineLeft,
   deadlineLeftRatio,
   heldTotal,
   isAwaiting,
+  isStalled,
   lateFee,
   overrunSec,
   retentionShare,
   showsFirstCardNote,
+  showsStallNote,
   stageCount,
   stageIdOf,
   stageProgress,
@@ -32,6 +35,11 @@ export interface Panel {
   readonly node: HTMLElement;
   sync(state: JobState, held: boolean): void;
   reject(uid: number): void;
+}
+
+/** Order 016 §1-1: what the sign over the picture says, or nothing. */
+export function stallSign(state: JobState): string | null {
+  return isStalled(state) ? strings.job.stall.stopped : null;
 }
 
 export interface PanelHandlers {
@@ -91,11 +99,14 @@ export function createPanel(handlers: PanelHandlers): Panel {
   const offerContractLabel = el('span', { class: 'job-figure-label' });
   const offerContractValue = el('span', { class: 'job-offer-contract' });
   const offerTerms = el('p', { class: 'job-offer-terms' });
+  // Order 016 §3-2: why this contract is worth what it is worth.
+  const offerTrust = el('p', { class: 'job-offer-trust' });
   const start = button('', () => handlers.onStart(), { class: 'iso-start' });
   const offer = el('section', { class: 'job-offer' }, [
     offerTag,
     offerHouse,
     el('div', { class: 'job-offer-money' }, [offerContractLabel, offerContractValue]),
+    offerTrust,
     offerTerms,
     start,
   ]);
@@ -158,11 +169,18 @@ export function createPanel(handlers: PanelHandlers): Panel {
       toggleClass(deadline, 'is-late', over > 0);
       toggleClass(deadline, 'is-urgent', over <= 0 && deadlineLeftRatio(state) <= theme.motion.deadlineWarnRatio);
 
-      // Order 014 §3-5: said once, the first time a card ever lands. It is a
-      // whole line, so it waits for the hand to come off. Order 015 §1-1.
+      // The one line of teaching the panel has room for. Two things ask for
+      // it: order 014 §3-5, the first card a player ever sees, and order 016
+      // §1-5, the first time the site ever runs out of money. The second is
+      // the more urgent, because the player is being asked to do something
+      // about it. Either way it is a whole line, so it waits for the hand to
+      // come off the screen (order 015 §1-1).
       if (!layoutHeld) {
-        setText(hint, words.tray.hint);
-        toggleClass(hint, 'is-hidden', !showsFirstCardNote(state));
+        const stallNote = showsStallNote(state);
+        const cardNote = !stallNote && showsFirstCardNote(state);
+        setText(hint, stallNote ? words.stall.note : words.tray.hint);
+        toggleClass(hint, 'is-hidden', !stallNote && !cardNote);
+        toggleClass(hint, 'is-urgent', stallNote);
       }
 
       const phase = state.phase;
@@ -180,6 +198,17 @@ export function createPanel(handlers: PanelHandlers): Panel {
         setText(offerHouse, words.offer.house);
         setText(offerContractLabel, words.offer.contract);
         setText(offerContractValue, money(state.contract));
+        // Order 016 §3-2. The middle band moves nothing, and says so.
+        const adjust = contractAdjustShare(state);
+        setText(
+          offerTrust,
+          words.offer.trustReason(
+            state.trust,
+            adjust === 0 ? words.offer.trustSame : percentSigned(adjust, 0),
+          ),
+        );
+        toggleClass(offerTrust, 'is-good', adjust > 0);
+        toggleClass(offerTrust, 'is-bad', adjust < 0);
         setText(offerTerms, words.offer.terms(stageCount(), percent(retentionShare())));
         setText(start, words.offer.start);
       } else if (phase === 'settled') {
