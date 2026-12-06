@@ -15,13 +15,24 @@
 // put right comes back as a defect claim during the next job.
 //
 // Order 016 took that one step further and made the money stop the building
-// too. A stage whose cost is not in the bank does not start: the work stands
-// still, the completion date runs on regardless, and nothing resumes until a
-// payment lands. There is no borrowing. The way out is always the same one,
-// and it always exists: accepting an objection costs no cash, so the held
-// money can be let go at any time and the site starts moving again. And if
-// nobody does anything at all, the fee runs to its cap and the client closes
-// the job out itself rather than leaving it standing there for ever.
+// too, by making a stage cost its money up front. Order 017 has taken that
+// back out and put the real thing in its place: nobody pays for a stage before
+// it is built. The people who build it are owed for it the moment it is
+// finished, and that debt has a date on it - two minutes on the first job,
+// four hours after that. Whichever comes first pays them: the client's payment
+// for that stage, or the date, out of whatever cash there is. Miss the date
+// with an empty till and they down tools, and the site stands there with the
+// completion date running on.
+//
+// So the game's one sentence is now a rule rather than a theme: the client
+// will not pay until it has finished finding fault, and the subcontractor will
+// not wait that long.
+//
+// Nothing is ever borrowed, so starting a stage can never be out of reach: a
+// company with no cash at all still builds, and the way out is still the
+// tray. And if nobody does anything at all, the fee runs to its cap and the
+// client ends it - taking the house if it is finished, and tearing the
+// contract up if it is not (order 017 §3-1).
 
 import {
   clockFor,
@@ -44,6 +55,7 @@ import type {
   DefectCharge,
   JobState,
   LossKind,
+  Payable,
   PendingDefect,
   SettledCard,
   StageId,
@@ -55,10 +67,11 @@ type Loose<T> = { -readonly [K in keyof T]: T[K] };
 interface Draft
   extends Omit<
     Loose<JobState>,
-    'cards' | 'claims' | 'settled' | 'defectsDue' | 'defectsRaised' | 'defectCharges'
+    'cards' | 'claims' | 'payables' | 'settled' | 'defectsDue' | 'defectsRaised' | 'defectCharges'
   > {
   cards: Loose<Card>[];
   claims: Loose<Claim>[];
+  payables: Loose<Payable>[];
   settled: Loose<SettledCard>[];
   defectsDue: Loose<PendingDefect>[];
   defectsRaised: Loose<PendingDefect>[];
@@ -80,6 +93,7 @@ function draft(state: JobState): Draft {
     ...state,
     cards: state.cards.map((card) => ({ ...card })),
     claims: state.claims.map((claim) => ({ ...claim })),
+    payables: state.payables.map((owed) => ({ ...owed })),
     settled: state.settled.map((entry) => ({ ...entry })),
     defectsDue: state.defectsDue.map((entry) => ({ ...entry })),
     defectsRaised: state.defectsRaised.map((entry) => ({ ...entry })),
@@ -114,6 +128,14 @@ export function deadlineSecOf(state: JobState): number {
 /** The stretch of lateness the fee is quoted over: one minute, or one hour. */
 export function lateWindowSecOf(state: JobState): number {
   return clockFor(state.jobNo).lateWindowSec;
+}
+
+/**
+ * How long after a stage ends its subcontractor has to be paid. Order 017
+ * §1-4: two minutes on the first job, four hours on every one after it.
+ */
+export function paySecOf(state: JobState): number {
+  return clockFor(state.jobNo).paySec;
 }
 
 /**
@@ -165,7 +187,8 @@ function offerJob(
     stage: 0,
     stageElapsedSec: 0,
     elapsedSec: 0,
-    stagePaid: false,
+    payables: [],
+    stopped: false,
     stallCount: 0,
     stalledSec: 0,
     stallsBefore,
@@ -195,7 +218,9 @@ export function startJob(state: JobState): JobState {
   next.stage = 0;
   next.stageElapsedSec = 0;
   next.elapsedSec = 0;
-  enterStage(next);
+  // Order 017 §1-1: nothing to pay to break ground. A company with nothing
+  // in the till starts work like any other, and owes for the stage when it is
+  // standing rather than before it is begun.
   return next;
 }
 
@@ -215,33 +240,85 @@ export function nextJob(state: JobState): JobState {
 }
 
 /**
- * Starting a stage. Order 016 §1 replaced 014's answer to a stage that cannot
- * be afforded: the cost is no longer taken in part. Either the whole of it is
- * in the bank and the work starts, or the work does not start at all and the
- * site stands still with the clock running.
+ * A stage is built, so its subcontractor is owed for it, with a date on the
+ * debt. Order 017 §1-2 and §1-4.
  */
-function enterStage(next: Draft): void {
-  next.stagePaid = false;
-  if (payForStage(next)) return;
-  // One stall, counted once, however long it lasts. §1-5 reads the first of
-  // these to decide whether the player has been told what is happening.
-  next.stallCount += 1;
+function oweForStage(next: Draft, stage: number): void {
+  next.payables.push({
+    stage,
+    amount: stageCost(next.contract),
+    dueAtSec: next.elapsedSec + paySecOf(next),
+  });
 }
 
 /**
- * Pays for the stage in hand if the money is there. Called again on every
- * step and after every payment, which is what order 016 §1-2 means by
- * resuming "the moment" the cash is enough: no button, no delay.
+ * Pays one entry in full, if the cash is there. Whole or nothing: a part
+ * payment would be a debt by another name, and order 017 §1-5 does not allow
+ * one. The one place that is relaxed is the handover, which has to close the
+ * books (see payOffAtHandover).
  */
-function payForStage(next: Draft): boolean {
-  if (next.stagePaid) return true;
-  if (next.phase !== 'building') return false;
-  const due = stageCost(next.contract);
-  if (next.cash < due) return false;
-  next.cash -= due;
-  next.buildSpent += due;
-  next.stagePaid = true;
+function payOne(next: Draft, index: number): boolean {
+  const owed = next.payables[index];
+  if (!owed) return false;
+  if (next.cash < owed.amount) return false;
+  next.cash -= owed.amount;
+  next.buildSpent += owed.amount;
+  next.payables.splice(index, 1);
   return true;
+}
+
+/**
+ * Order 017 §1-3: the client has just paid for a stage, so the people who
+ * built that stage are paid out of it before the money is anything else.
+ */
+function payFromClaim(next: Draft, stage: number): void {
+  const index = next.payables.findIndex((owed) => owed.stage === stage);
+  if (index >= 0) payOne(next, index);
+}
+
+/**
+ * Order 017 §1-4 and §1-5: everything whose date has come round is paid out
+ * of cash, oldest first, and whatever is still standing after that has the
+ * subcontractor off the site.
+ *
+ * Called on every step and again after every payment, which is what §1-5
+ * means by starting again "automatically": there is no button and no wait.
+ */
+function payWhatIsDue(next: Draft): void {
+  for (let i = 0; i < next.payables.length; ) {
+    const owed = next.payables[i];
+    if (!owed || owed.dueAtSec > next.elapsedSec) break;
+    if (!payOne(next, i)) i += 1;
+  }
+
+  const unpaid = next.payables.some((owed) => owed.dueAtSec <= next.elapsedSec);
+  // One stall, counted once, however long it lasts - and counted only while
+  // there is work to stop. §1-6 reads the first of these to decide whether the
+  // player has been told what is happening.
+  if (unpaid && !next.stopped && next.phase === 'building') next.stallCount += 1;
+  next.stopped = unpaid;
+}
+
+/**
+ * The handover. Order 017 §1: the work is finished and the proceeds are in,
+ * so everyone who built it is paid out of them before the fee for being late.
+ *
+ * This is the one place a part payment can happen, and only because there is
+ * nothing left to stop: a job the client tore up (§3-1) never claimed the
+ * stages that were not built, so what came in can be less than what the built
+ * ones cost. Whatever cannot be met is left standing here rather than quietly
+ * forgiven, so the ledger says what really happened.
+ */
+function payOffAtHandover(next: Draft): void {
+  const standing: Loose<Payable>[] = [];
+  for (const owed of next.payables) {
+    const paid = Math.min(owed.amount, next.cash);
+    next.cash -= paid;
+    next.buildSpent += paid;
+    if (paid < owed.amount) standing.push({ ...owed, amount: owed.amount - paid });
+  }
+  next.payables = standing;
+  next.stopped = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -279,16 +356,23 @@ export function advance(state: JobState, dtSec: number, rng: Rng): JobState {
  * that nobody is answering.
  */
 function nextBoundary(next: Draft, left: number): number {
-  // A stalled site has no stage end coming: nothing is being built, and the
-  // only thing that can change is the money. Order 016 §1.
+  // A site the subcontractor has walked off has no stage end coming: nothing
+  // is being built, and the only thing that can change is the money.
   let soonest =
-    next.phase === 'building' && next.stagePaid ? stageSecOf(next) - next.stageElapsedSec : left;
+    next.phase === 'building' && !next.stopped ? stageSecOf(next) - next.stageElapsedSec : left;
 
   for (const card of next.cards) {
     if (card.fixingLeftSec !== null && card.fixingLeftSec < soonest) soonest = card.fixingLeftSec;
   }
   for (const defect of next.defectsDue) {
     if (defect.dueInSec < soonest) soonest = defect.dueInSec;
+  }
+  // Order 017 §1-4: a payment falling due is a thing that happens, and a day
+  // away has to stop on it or the work would go on past a date it was never
+  // paid by.
+  for (const owed of next.payables) {
+    const toDue = owed.dueAtSec - next.elapsedSec;
+    if (toDue > 0 && toDue < soonest) soonest = toDue;
   }
   // Order 016 §2: the moment the fee reaches its cap the client closes the job
   // out, so a long absence has to stop there rather than step straight over it.
@@ -311,24 +395,30 @@ function tick(next: Draft, step: number, rng: Rng): void {
   for (const uid of finished) resolve(next, uid, 'fix', rng);
 
   chargeDefectsDue(next, step);
+  // Whatever fell due at the boundary this step starts on is paid before a
+  // second of work is done, because a defect claim may just have taken the
+  // money that was going to pay it (order 017 §1-4).
+  payWhatIsDue(next);
 
-  if (next.phase === 'building') {
-    // A defect claim can have taken the stage money away again, so whether
-    // this stage is under way is asked afresh every step.
-    payForStage(next);
-    if (next.stagePaid) {
-      next.stageElapsedSec += step;
-      if (next.stageElapsedSec >= stageSecOf(next)) endStage(next, rng);
-    } else {
-      next.stalledSec += step;
-    }
-  }
+  // The work, then the clock, then the end of the stage - in that order,
+  // because order 017 §1-4 dates a payment from the moment its stage was
+  // finished. Stamping that date before the clock had moved would date it a
+  // step early, and a step is a frame when the game is watched and a minute
+  // when it is played back, which is a difference the player could see.
+  const working = next.phase === 'building' && !next.stopped;
+  const stageOver = working && next.stageElapsedSec + step >= stageSecOf(next);
+  if (working) next.stageElapsedSec += step;
+  else if (next.phase === 'building') next.stalledSec += step;
+
   next.elapsedSec += step;
+  if (stageOver) endStage(next, rng);
 
   bankWhatIsClear(next);
-  // Order 016 §1-2: a payment that has just landed starts the site moving in
-  // the same breath, which is why this is read after the banking and not before.
-  payForStage(next);
+  // Order 017 §1-5: a payment that has just landed puts the subcontractor
+  // back on site in the same breath, which is why this is read after the
+  // banking and not before. It is also where a date reached at the end of this
+  // step is met, so nothing is ever a step late.
+  payWhatIsDue(next);
   closeIfClear(next);
   forceCloseIfCapped(next, rng);
 }
@@ -349,6 +439,9 @@ function endStage(next: Draft, rng: Rng): void {
     cut: 0,
     paid: false,
   });
+  // Order 017 §1-2: built, and owed for. The claim above and this are the two
+  // halves of the same stage, and which of them lands first is the game.
+  oweForStage(next, stage);
 
   for (const card of drawCards(next, stage, rng)) next.cards.push(card);
 
@@ -361,7 +454,6 @@ function endStage(next: Draft, rng: Rng): void {
   } else {
     next.stage = stage + 1;
     next.stageElapsedSec = 0;
-    enterStage(next);
   }
 }
 
@@ -487,6 +579,14 @@ function bankWhatIsClear(next: Draft): void {
     claim.paid = true;
     next.cash += due;
     next.received += due;
+    // Order 017 §1-3: this stage's money pays this stage's builders. Anyone
+    // already past their date comes first, though - §1-4 is what has teeth,
+    // and a contractor with one cheque and two creditors pays the one who is
+    // walking off the site. Paying strictly stage by stage would let a claim
+    // the cuts had eaten leave its own stage short for ever while later ones
+    // settled up around it.
+    payWhatIsDue(next);
+    payFromClaim(next, claim.stage);
   }
 }
 
@@ -515,6 +615,7 @@ function handOver(next: Draft): void {
   const retention = next.claims.reduce((sum, claim) => sum + claim.retention, 0);
   next.cash += retention;
   next.received += retention;
+  payOffAtHandover(next);
 
   const overrun = overrunSec(next);
   const fee = feeFor(next, overrun);
@@ -638,12 +739,13 @@ function resolve(next: Draft, uid: number, action: CardAction, rng: Rng): void {
 
 /**
  * What follows a card leaving the tray: the claim it was holding is paid, the
- * site starts moving again if that payment covers the stage it was waiting for
- * (order 016 §1-2), and the house is handed over if there is nothing left.
+ * people who are owed out of that claim are paid from it, the subcontractor
+ * goes back to work if that cleared what was overdue (order 017 §1-5), and the
+ * house is handed over if there is nothing left.
  */
 function settleUp(next: Draft): void {
   bankWhatIsClear(next);
-  payForStage(next);
+  payWhatIsDue(next);
   closeIfClear(next);
 }
 
@@ -795,29 +897,80 @@ export function isAwaiting(state: JobState): boolean {
 }
 
 /**
- * True while the site is standing still because the next stage cannot be paid
- * for. Order 016 §1-1: the screen says so, in as many words.
+ * True while the work has stopped because the subcontractor was not paid on
+ * the date it was promised. Order 017 §1-5: the screen says so, in as many
+ * words, and nothing is being built until it is cleared.
  */
 export function isStalled(state: JobState): boolean {
-  return state.phase === 'building' && !state.stagePaid;
+  return state.stopped && state.phase === 'building';
 }
 
-/** What the stage now waiting to start costs. Order 016 §1-1. */
+/** What one stage of this job costs to build. */
 export function stageCostOf(state: JobState): number {
   return stageCost(state.contract);
 }
 
+/** Order 017 §1-6: what is owed to the subcontractors and still unpaid. */
+export function owedTotal(state: JobState): number {
+  return state.payables.reduce((sum, owed) => sum + owed.amount, 0);
+}
+
 /**
- * Order 016 §1-5: the one word of explanation, said while the very first stall
- * this company has ever had is going on, and never again.
+ * Seconds until the first of those falls due - negative once a date has gone
+ * by, and null when nothing is owed at all. Order 017 §1-6.
+ */
+export function owedDueInSec(state: JobState): number | null {
+  let soonest: number | null = null;
+  for (const owed of state.payables) {
+    const left = owed.dueAtSec - state.elapsedSec;
+    if (soonest === null || left < soonest) soonest = left;
+  }
+  return soonest;
+}
+
+/**
+ * Order 017 §1-6: the one word of explanation, said while the very first time
+ * this company was ever late paying is going on, and never again.
  */
 export function showsStallNote(state: JobState): boolean {
   return isStalled(state) && state.stallsBefore === 0 && state.stallCount === 1;
 }
 
-/** Order 016 §2: the client closed this job out itself at the fee's cap. */
+/**
+ * Which stage's picture the site is showing. Order 017 §3-2: while the work is
+ * stopped it is the last stage that was really finished, so a finished house
+ * never stands over a sign saying the work has stopped.
+ */
+export function shownStage(state: JobState): number {
+  if (state.phase === 'offered') return 0;
+  if (isStalled(state) && state.stage > 0) return state.stage - 1;
+  return state.stage;
+}
+
+/**
+ * Order 016 §2, as order 017 §3-1 narrowed it: the client took the handover
+ * for itself at the fee's cap, with the house standing finished.
+ */
 export function wasForcedHandover(state: JobState): boolean {
-  return state.forcedHandover;
+  return state.forcedHandover && state.claims.length >= stageCount();
+}
+
+/**
+ * Order 017 §3-1: the fee reached its cap with stages still unbuilt, so what
+ * the client ended was not a handover but the contract.
+ */
+export function wasCancelled(state: JobState): boolean {
+  return state.forcedHandover && state.claims.length < stageCount();
+}
+
+/**
+ * What the stages that were never built would have been claimed for. Order
+ * 017 §3-1 puts this beside the contract on a torn-up job, because the
+ * contract is no longer what the job could ever have paid.
+ */
+export function unbuiltTotal(state: JobState): number {
+  const missing = Math.max(0, stageCount() - state.claims.length);
+  return Math.round(state.contract * rules.claim.claimShare) * missing;
 }
 
 /**

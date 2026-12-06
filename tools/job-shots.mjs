@@ -1,4 +1,4 @@
-// Orders 015 §4-2 and 016 §6-2: the things the orders ask to see.
+// Orders 015 §4-2, 016 §6-2 and 017 §4-1: the things the orders ask to see.
 //
 // The screen runs on its own clock and the cards it deals are random, so this
 // script plays rather than poses: it starts the job, waits on the DOM for the
@@ -20,7 +20,7 @@
 // checked. The fourth argument picks scenes, which is how one order's set is
 // taken on its own:
 //
-//     node tools/job-shots.mjs <address> docs/screenshots/016 5,6,7
+//     node tools/job-shots.mjs <address> docs/screenshots/017 8,9,10,11
 //
 // Scenes 5 to 7 are order 016's, and they are played like the rest - nothing
 // is posed and no state is written into the browser by hand. Getting a site
@@ -345,42 +345,10 @@ await take('6', '발주처 직권 준공 정산 화면', {
   },
 });
 
-await take('5', '자금 부족 — 공사 중단 화면', {
-  // Four thousand times over: a job walked away from runs its ten hours in
-  // about nine seconds, and the company needs a dozen of them to bleed down
-  // to the point where a stage cannot be paid for.
-  speed: 4000,
-  tries: 4,
-  play: async (page, snap, attemptNo) => {
-    const stall = page.locator('.job-stall:not(.is-hidden)');
-    const hint = page.locator('.job-hint:not(.is-hidden)');
-    for (let jobNo = 1; jobNo <= 30; jobNo += 1) {
-      await start(page);
-      // Watch for the sign while the job runs, not only between jobs.
-      const caught = await waitFor(
-        page,
-        async () =>
-          (await stall.count()) > 0 || (await page.locator('.job-account:not(.is-hidden)').count()) > 0,
-        60000,
-      );
-      if (!caught) return false;
-      if (await stall.count()) {
-        // The one word of explanation (§1-5) belongs in this shot, so the
-        // first two attempts hold out for the company's very first stall.
-        const said = (await hint.textContent().catch(() => '')) ?? '';
-        if (attemptNo <= 2 && !said) break;
-        const cash = (await page.locator('.job-figure-value').first().textContent()) ?? '';
-        await snap(
-          '5-out-of-cash-work-stopped',
-          `job ${jobNo}, cash ${cash}, ${(await stall.textContent()) ?? ''}${said ? ` / ${said}` : ''}`,
-        );
-        return true;
-      }
-      await takeNextJob(page);
-    }
-    return false;
-  },
-});
+// Order 016's scene 5 photographed a site that could not pay for its next
+// stage. Order 017 §1-1 took that state out of the game - a stage costs
+// nothing to start now - so the scene is gone with it. The shot it took is
+// kept in docs/screenshots/016 as the record of what 016 did.
 
 await take('7', '신뢰도 보상이 보이는 착공 전 화면', {
   // Three hundred times over: a job is a dozen seconds, with room to answer
@@ -400,6 +368,116 @@ await take('7', '신뢰도 보상이 보이는 착공 전 화면', {
       // Accepting costs no cash and clears the tray at once, so every one of
       // these handovers lands inside the date.
       if (!(await answerAll(page, 'accept', 90000))) return false;
+      await takeNextJob(page);
+    }
+    return false;
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Order 017. The subcontractor's money: what is owed and by when (§1-6), the
+// reward now that trust 60 is enough (§2), and - only on a build with a
+// shorter payment date - the work stopping and the contract being torn up.
+//
+// Scenes 10 and 11 are marked `proposal` because the shipped numbers cannot
+// reach them: §1-4 gives later jobs four hours to pay, and a job's five
+// stages are all built inside one. docs/HANDOFF.md 017 reports the measurement.
+// ---------------------------------------------------------------------------
+
+await take('8', '협력업체 미지급 표시', {
+  // Twenty times over: the first stage ends in three seconds and its payment
+  // is not due for six more, which is the window this shot wants.
+  speed: 20,
+  tries: 6,
+  play: async (page, snap) => {
+    await start(page);
+    const owed = page.locator('.job-owed:not(.is-hidden)');
+    const caught = await waitFor(page, async () => {
+      if (!(await owed.count())) return false;
+      const text = (await owed.textContent()) ?? '';
+      // Owed, still inside its date, and the money that should pay it held
+      // behind a card: the whole of order 017 §1 in one line.
+      if (!/미지급/.test(text) || /지남/.test(text)) return false;
+      return (await page.locator(OPEN_CARDS).count()) > 0;
+    });
+    if (!caught) return false;
+    await snap('8-subcontractor-unpaid', (await owed.textContent()) ?? '');
+    return true;
+  },
+});
+
+await take('9', '신뢰도 60 — 계약금 +10% 화면', {
+  // Three hundred times over. Order 017 §2 brought the top band down to 60,
+  // so five handovers inside the date get there rather than ten.
+  speed: 300,
+  tries: 3,
+  play: async (page, snap) => {
+    const trustLine = page.locator('.job-offer-trust');
+    for (let jobNo = 1; jobNo <= 10; jobNo += 1) {
+      const text = (await trustLine.textContent().catch(() => '')) ?? '';
+      if (/\+10%/.test(text)) {
+        const contract = (await page.locator('.job-offer-contract').textContent()) ?? '';
+        await snap('9-trust-60-raises-the-contract', `job ${jobNo}: ${text} · ${contract}`);
+        return true;
+      }
+      await start(page);
+      // Accepting costs no cash and clears the tray at once, so every one of
+      // these handovers lands inside the date.
+      if (!(await answerAll(page, 'accept', 90000))) return false;
+      await takeNextJob(page);
+    }
+    return false;
+  },
+});
+
+await take('10', '협력업체 작업 중단 + 계약 해지 (지급 기한을 짧게 한 및드)', {
+  // Four thousand times over: a job walked away from runs its ten hours in
+  // about nine seconds, and even with the shorter date it takes a company a
+  // dozen to thirty of them to bleed down to where it cannot pay a stage.
+  speed: 4000,
+  tries: 3,
+  play: async (page, snap) => {
+    const stall = page.locator('.job-stall:not(.is-hidden)');
+    const hint = page.locator('.job-hint:not(.is-hidden)');
+    for (let jobNo = 1; jobNo <= 40; jobNo += 1) {
+      await start(page);
+      const caught = await waitFor(
+        page,
+        async () =>
+          (await stall.count()) > 0 || (await page.locator('.job-account:not(.is-hidden)').count()) > 0,
+        30000,
+      );
+      if (!caught) return false;
+      if (await stall.count()) {
+        // The one word of explanation (§1-6) belongs in this shot.
+        const said = (await hint.textContent().catch(() => '')) ?? '';
+        const owed = (await page.locator('.job-owed').textContent().catch(() => '')) ?? '';
+        await snap(
+          '10-proposal-subcontractor-stopped-work',
+          `job ${jobNo} · ${(await stall.textContent()) ?? ''} · ${owed}${said ? ` / ${said}` : ''}`,
+        );
+        // And the same job carried on to the cap is the termination (§3-1).
+        const ended = await waitFor(
+          page,
+          async () => page.locator('.job-account:not(.is-hidden)').count(),
+          90000,
+        );
+        if (!ended) return true;
+        const title = (await page.locator('.job-account .job-section-title').textContent()) ?? '';
+        if (!/해지/.test(title)) return true;
+        await page.evaluate(() => {
+          [...document.querySelectorAll('button.job-account-open')]
+            .filter((b) => !b.disabled)
+            .forEach((row) => row.click());
+        });
+        await page.waitForTimeout(300);
+        await snap(
+          '11-proposal-contract-terminated',
+          `${title} · ${(await page.locator('.job-account-note').first().textContent()) ?? ''}`
+          + ` · ${(await page.locator('.job-profit-value').textContent()) ?? ''}`,
+        );
+        return true;
+      }
       await takeNextJob(page);
     }
     return false;

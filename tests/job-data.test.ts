@@ -84,6 +84,10 @@ describe('the figures the job runs on', () => {
    * Order 015 §3-6 fixed these and said so: the contract, the stage count, the
    * claim shares, and every figure under `time`, including the late-fee rate
    * and its cap. The balance pass was not allowed to move any of them.
+   *
+   * paySec is under `time` too and is named here for the same reason, but it
+   * was not moved by a balance pass: order 017 §1-4 states both figures
+   * outright - two minutes on the first job, four hours on the rest.
    */
   it('has the figures order 015 §3-6 forbade moving', () => {
     expect(rules.job.startCash).toBe(100000);
@@ -98,12 +102,14 @@ describe('the figures the job runs on', () => {
       deadlineSec: 10 * 60,
       lateWindowSec: 60,
       lateSharePerWindow: 0.02,
+      paySec: 2 * 60,
     });
     expect(rules.time.laterJobs).toEqual({
       stageSec: 12 * 60,
       deadlineSec: 9 * 60 * 60,
       lateWindowSec: 60 * 60,
       lateSharePerWindow: 0.1,
+      paySec: 4 * 60 * 60,
     });
     expect(rules.time.lateCapShare).toBe(0.1);
     expect(rules.offline.maxSec).toBe(24 * 60 * 60);

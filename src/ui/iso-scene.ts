@@ -10,10 +10,11 @@
 // so a card never moves out from under a thumb, and the defect claim notice,
 // which is the one thing src/site does to the player without being asked.
 //
-// Order 016 added a third: the sign over the picture that says the site has
-// stopped for want of money. It goes over the picture rather than in the
-// panel for the same reason the notice does - a line appearing down there
-// would push the cards about.
+// Order 016 added a third: the sign over the picture that says the work has
+// stopped. It goes over the picture rather than in the panel for the same
+// reason the notice does - a line appearing down there would push the cards
+// about. Order 017 §3-2 changed what is under that sign: a stopped site shows
+// the last stage that was really finished, not the one nobody is working on.
 
 import { el, setAttr, setText, toggleClass } from './dom';
 import { createLayoutHold } from './hold';
@@ -27,6 +28,7 @@ import {
   advance,
   nextJob,
   rules,
+  shownStage,
   startJob,
   stageIds,
   templateById,
@@ -110,11 +112,6 @@ function preload(): void {
   }
 }
 
-/** Which stage's picture the job is standing in. */
-function pictureStep(state: JobState): number {
-  return state.phase === 'offered' ? 0 : state.stage;
-}
-
 function wordingOf(templateId: string): string {
   const template = templateById(templateId);
   if (!template) return templateId;
@@ -185,7 +182,10 @@ export function mount(root: HTMLElement): void {
 
   function render(): void {
     panel.sync(state, hold.held());
-    layers.show(pictureStep(state));
+    // Order 017 §3-2: which picture, src/site decides - while the work is
+    // stopped it is the last stage that was really finished, so a finished
+    // house never stands under a sign saying the work has stopped.
+    layers.show(shownStage(state));
     const stopped = stallSign(state);
     if (stopped !== null) setText(stallTag, stopped);
     toggleClass(stall, 'is-hidden', stopped === null);

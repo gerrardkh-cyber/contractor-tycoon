@@ -112,7 +112,10 @@ describe('the hours the tab was shut', () => {
     // The house went up on its own, and four claims went in behind it.
     expect(back.state.stage).toBe(4);
     expect(back.state.claims).toHaveLength(4);
-    expect(back.state.buildSpent).toBe(stageCost(back.state.contract) * 5);
+    // Order 017 §1: and four debts to the people who built them, each paid
+    // either out of its own claim or on its date - never before the work.
+    expect(back.state.buildSpent + stageCost(back.state.contract) * back.state.payables.length)
+      .toBe(stageCost(back.state.contract) * 4);
     // And objections were waiting in the tray, holding money the client has.
     expect(back.state.cards.length).toBeGreaterThan(0);
     expect(heldTotal(back.state)).toBeGreaterThan(0);

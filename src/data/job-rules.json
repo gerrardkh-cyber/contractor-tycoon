@@ -1,5 +1,5 @@
 {
-  "note": "Orders 015 and 016. Every number the named house job runs on. Nothing in src/site may spell one out. Order 015 §3-6 names which of these may be moved to hit the profit targets (buildCostShare, the card figures in review-cards.json, defects, trust deltas) and which may not (contract, the stage list, claim shares, and everything under `time`).",
+  "note": "Orders 015, 016 and 017. Every number the named house job runs on. Nothing in src/site may spell one out. Order 015 §3-6 names which of these may be moved to hit the profit targets (buildCostShare, the card figures in review-cards.json, defects, trust deltas) and which may not (contract, the stage list, claim shares, and everything under `time`).",
   "job": {
     "typeId": "house",
     "startCash": 100000,
@@ -12,18 +12,20 @@
     "retentionShare": 0.1
   },
   "time": {
-    "note": "Order 015 §3-5. A new company's first job runs in minutes so the player sees a whole job on the first sitting; every job after it runs in hours, which is the real pace of the game.",
+    "note": "Order 015 §3-5. A new company's first job runs in minutes so the player sees a whole job on the first sitting; every job after it runs in hours, which is the real pace of the game. paySec is order 017 §1-4: how long after a stage ends the people who built it have to be paid, whether or not the client has paid for it yet.",
     "firstJob": {
       "stageSec": 60,
       "deadlineSec": 600,
       "lateWindowSec": 60,
-      "lateSharePerWindow": 0.02
+      "lateSharePerWindow": 0.02,
+      "paySec": 120
     },
     "laterJobs": {
       "stageSec": 720,
       "deadlineSec": 32400,
       "lateWindowSec": 3600,
-      "lateSharePerWindow": 0.1
+      "lateSharePerWindow": 0.1,
+      "paySec": 14400
     },
     "lateCapShare": 0.1,
     "fixSec": 15
@@ -52,7 +54,7 @@
     "costMultiple": 3
   },
   "trust": {
-    "note": "Order 016 §3. contractByTrust is read low band first, the same way countByTrust is: the first band whose maxTrust is at or above the client's trust sets what the next named job is worth. The construction cost is a share of the contract, so it moves with it and the margin before objections does not change.",
+    "note": "Orders 016 §3 and 017 §2. contractByTrust is read low band first, the same way countByTrust is: the first band whose maxTrust is at or above the client's trust sets what the next named job is worth. The construction cost is a share of the contract, so it moves with it and the margin before objections does not change.",
     "start": 50,
     "min": 0,
     "max": 100,
@@ -60,7 +62,7 @@
     "completedInTime": 2,
     "contractByTrust": [
       { "maxTrust": 39, "multiplier": 0.9 },
-      { "maxTrust": 69, "multiplier": 1.0 },
+      { "maxTrust": 59, "multiplier": 1.0 },
       { "maxTrust": 100, "multiplier": 1.1 }
     ]
   },

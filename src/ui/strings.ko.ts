@@ -366,6 +366,8 @@ export const ko: StringTable = {
       cash: '현금',
       received: '받은 기성',
       held: '보류 중',
+      owed: (amount: string, time: string) => `협력업체 미지급 ${amount} · 기한 ${time}`,
+      owedLate: (amount: string) => `협력업체 미지급 ${amount} · 기한 지남`,
     },
     trust: '발주처 신뢰도',
     tray: {
@@ -385,8 +387,8 @@ export const ko: StringTable = {
       appealSpent: '소명 완료',
     },
     stall: {
-      stopped: '자금 부족 — 공사 중단',
-      note: '기성이 묶여 공사비가 모자랍니다. 결재함을 처리하면 공사가 다시 시작됩니다.',
+      stopped: '협력업체 작업 중단',
+      note: '기성이 묶여 협력업체 대금을 못 줬습니다. 협력업체가 작업을 멈췄습니다. 결재함을 처리하면 다시 시작됩니다.',
     },
     completion: {
       due: (time: string) => `준공 기한 ${time} 남음`,
@@ -397,11 +399,13 @@ export const ko: StringTable = {
     account: {
       title: '준공 정산',
       forced: '발주처 직권 준공',
+      cancelled: '발주처 계약 해지',
+      unbuilt: (amount: string) => `미시공분 −${amount}`,
       contract: '계약금',
       received: '받은 돈',
       cut: '깎인 돈',
       late: '지체상금',
-      build: '공사비',
+      build: '협력업체 대금',
       fix: '시정비',
       defects: '하자 보수비',
       profit: '이익',

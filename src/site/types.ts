@@ -1,4 +1,4 @@
-// The shape of one named house job. Orders 014 §1 and 015 §3.
+// The shape of one named house job. Orders 014 §1, 015 §3 and 017 §1.
 //
 // Everything here is plain data: numbers, strings and arrays, and no methods,
 // because the whole of it goes through JSON.stringify on its way into the
@@ -24,9 +24,10 @@ export type CardAction = 'fix' | 'appeal' | 'accept';
  * Where the job is.
  *
  *   offered  - the client has named this contractor; nothing has started.
- *   building - the five stages are being worked, one after another. Order 016
- *              §1: a stage whose cost is not in the bank does not start, and
- *              the work stands still until a payment comes in.
+ *   building - the five stages are being worked, one after another. Order 017
+ *              §1: starting one costs nothing. What stops the work is the
+ *              other end of the money - a subcontractor who has not been paid
+ *              by the date it was promised downs tools until it is.
  *   awaiting - every stage is built, and the tray is not empty, so the house
  *              is not handed over yet. Order 015 §3-4. The clock runs on, and
  *              past the completion date it costs money to stand here.
@@ -110,6 +111,22 @@ export interface DefectCharge {
   readonly amount: number;
 }
 
+/**
+ * One stage's work, done and not paid for yet. Order 017 §1-2.
+ *
+ * This is the whole of the game's subject in one record: the people who built
+ * the stage are owed for it from the moment it is finished, and the client is
+ * not going to pay for it until it has finished finding fault with it. Which
+ * of those two happens first is what the player is really playing.
+ */
+export interface Payable {
+  /** The stage that was built, as an index: the claim of the same index pays it. */
+  readonly stage: number;
+  readonly amount: number;
+  /** Seconds on this job's clock by which it has to be paid. Order 017 §1-4. */
+  readonly dueAtSec: number;
+}
+
 export interface JobState {
   /** How many jobs this company has taken, this one included. */
   readonly jobNo: number;
@@ -126,23 +143,29 @@ export interface JobState {
   readonly elapsedSec: number;
 
   /**
-   * Order 016 §1: whether this stage's construction cost has been paid. False
-   * means the work has not begun and will not until the cash is there, which
-   * is the sign the screen puts over the site: out of cash, work stopped.
+   * Order 017 §1-2: every stage built and not yet paid for, oldest first.
+   * Each is paid out of its own stage's claim when that lands (§1-3), or out
+   * of cash when its date comes round, whichever happens first (§1-4).
    */
-  readonly stagePaid: boolean;
+  readonly payables: readonly Payable[];
+  /**
+   * Order 017 §1-5: a payment went past its date with no cash to meet it, so
+   * the subcontractor has stopped work. It starts again by itself the moment
+   * the money is there; nothing is owed as a debt and no cash goes negative.
+   */
+  readonly stopped: boolean;
   /** How many times this job has stood still for want of cash. */
   readonly stallCount: number;
   /** Seconds this job spent standing still. The completion date ran on. */
   readonly stalledSec: number;
-  /** Stalls in this company's earlier jobs, so the one word of warning (§1-5) is said once. */
+  /** Stalls in this company's earlier jobs, so the one word of warning (§1-6) is said once. */
   readonly stallsBefore: number;
 
   readonly cards: readonly Card[];
   readonly claims: readonly Claim[];
   readonly settled: readonly SettledCard[];
 
-  /** Construction cost paid out, stage by stage. */
+  /** Paid to the subcontractors, stage by stage. Order 017 §1-7. */
   readonly buildSpent: number;
   /** Cash spent putting objections right. */
   readonly fixSpent: number;
@@ -158,6 +181,11 @@ export interface JobState {
   /**
    * Order 016 §2: the fee reached its cap and the client closed the job out
    * itself, accepting whatever was still in the tray. No job can hang for ever.
+   *
+   * Order 017 §3-1 split that in two by what was standing on the site at the
+   * time, which the claim list already says: with all five stages built it is
+   * a handover the client took for itself, and with stages still unbuilt it is
+   * the contract torn up. Nothing is stored twice to tell them apart.
    */
   readonly forcedHandover: boolean;
   /** The last card to leave the tray when the handover was already late. */

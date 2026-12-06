@@ -71,12 +71,21 @@ describe('the job as it is handed over', () => {
     expect(state.cards).toEqual([]);
   });
 
-  it('spends a fifth of the construction cost the moment work starts', () => {
+  it('costs nothing to break ground, whatever is in the till', () => {
     const state = startJob(createCompany());
     expect(state.phase).toBe('building');
     expect(COST).toBe(Math.round((CONTRACT * rules.job.buildCostShare) / stageCount()));
-    expect(state.cash).toBe(rules.job.startCash - COST);
-    expect(state.buildSpent).toBe(COST);
+    // Order 017 §1-1: nobody is paid before the work is done, so the opening
+    // cash is untouched and nothing is owed yet either.
+    expect(state.cash).toBe(rules.job.startCash);
+    expect(state.buildSpent).toBe(0);
+    expect(state.payables).toEqual([]);
+
+    // And a company with not a penny starts work exactly the same way, which
+    // is the whole point of §1: there is no sum of money that bars the door.
+    const broke = startJob({ ...createCompany(), cash: 0 });
+    expect(broke.phase).toBe('building');
+    expect(advance(broke, STAGE_SEC, constantRng(NO_CARDS)).claims).toHaveLength(1);
   });
 
   it('does not run before the button is pressed', () => {
@@ -93,8 +102,11 @@ describe('a stage that ends clean', () => {
     expect(state.claims[0]?.paid).toBe(true);
     expect(state.received).toBe(PROGRESS);
     expect(heldTotal(state)).toBe(0);
-    // The payment landed and the next stage was paid for out of it.
-    expect(state.cash).toBe(rules.job.startCash - COST * 2 + PROGRESS);
+    // Order 017 §1-3: the payment landed and the people who built that stage
+    // were paid out of it, there and then - nothing waited for a date.
+    expect(state.cash).toBe(rules.job.startCash + PROGRESS - COST);
+    expect(state.buildSpent).toBe(COST);
+    expect(state.payables).toEqual([]);
   });
 
   it('holds back a tenth of every claim until the house is handed over', () => {
@@ -116,7 +128,15 @@ describe('a stage that ends with a card in the tray', () => {
     // The work did not wait for the money.
     expect(state.phase).toBe('building');
     expect(state.stage).toBe(1);
-    expect(state.buildSpent).toBe(COST * 2);
+    // Order 017 §1-2: the stage that was built is owed for and not yet paid,
+    // because the claim that would have paid it is behind those two cards.
+    expect(state.buildSpent).toBe(0);
+    expect(state.payables).toHaveLength(1);
+    expect(state.payables[0]).toEqual({
+      stage: 0,
+      amount: COST,
+      dueAtSec: STAGE_SEC + rules.time.firstJob.paySec,
+    });
   });
 
   it('pays the moment the last card on that stage goes', () => {

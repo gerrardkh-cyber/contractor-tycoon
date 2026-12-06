@@ -17,6 +17,13 @@ export interface JobClock {
   readonly lateWindowSec: number;
   /** What one of those windows costs, as a share of the contract. */
   readonly lateSharePerWindow: number;
+  /**
+   * Order 017 §1-4: how long after a stage ends the people who built it have
+   * to be paid. Two minutes on the first job, four hours on every one after -
+   * long enough that the client's objections are the thing holding the money
+   * up, and short enough that they cannot be ignored.
+   */
+  readonly paySec: number;
 }
 
 /** The chance of 0, 1, 2 ... cards at one inspection, at one level of trust. */
@@ -27,7 +34,8 @@ export interface CardCountBand {
 }
 
 /**
- * What the next named job is worth, at one level of trust. Order 016 §3: a
+ * What the next named job is worth, at one level of trust. Orders 016 §3 and
+ * 017 §2, which moved the middle band's top from 69 down to 59: a
  * client who thinks well of this contractor puts more work his way, and one
  * who does not haggles the price down.
  */
@@ -94,6 +102,7 @@ function checkClock(clock: JobClock, which: string): void {
   if (!(clock.deadlineSec > 0)) fail(`job-rules.json has no completion date for ${which}`);
   if (!(clock.lateWindowSec > 0)) fail(`job-rules.json has no late-fee period for ${which}`);
   if (!(clock.lateSharePerWindow > 0)) fail(`job-rules.json has no late-fee rate for ${which}`);
+  if (!(clock.paySec > 0)) fail(`job-rules.json has no subcontractor payment date for ${which}`);
 }
 
 function checkRules(raw: typeof rulesJson): JobRules {

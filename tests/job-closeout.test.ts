@@ -26,7 +26,6 @@ import {
   retentionTotal,
   rules,
   stageCount,
-  stageCost,
   stageSecOf,
   startJob,
   templateById,
@@ -467,9 +466,9 @@ describe('a defect claim for work never put right', () => {
     expect(running.defectsDue).toEqual([]);
     expect(running.defectSpent).toBe(amount);
     expect(defectCauses(running)).toEqual([{ templateId: card.templateId, amount }]);
-    expect(running.cash).toBe(
-      offered.cash - stageCost(running.contract) - amount,
-    );
+    // Order 017 §1-1: a second of work has gone by and nothing has been paid
+    // for it yet, so the claim is the only thing that has touched the cash.
+    expect(running.cash).toBe(offered.cash - amount);
   });
 
   it('is timed somewhere inside one whole job', () => {

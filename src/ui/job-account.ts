@@ -22,6 +22,8 @@ import {
   overrunSec,
   profit,
   templateById,
+  unbuiltTotal,
+  wasCancelled,
   wasForcedHandover,
   type Cause,
   type JobState,
@@ -112,6 +114,10 @@ export function createAccount(onNext: () => void): Account {
   const forced = el('p', { class: 'job-account-forced' });
 
   const contract = row();
+  // Order 017 §3-1: on a job the client tore up, the contract line is not
+  // what the job could ever have paid, so what was never built is said here.
+  const unbuilt = el('span', { class: 'job-account-note' });
+  contract.node.insertBefore(unbuilt, contract.value);
   const received = row('is-good');
   const cut = openRow('is-warn', () => toggle(cut));
   // Order 015 §2-3 does not put the fee behind a press: the overrun and the
@@ -178,13 +184,18 @@ export function createAccount(onNext: () => void): Account {
 
     sync(state: JobState): void {
       const words = strings.job.account;
-      setText(title, words.title);
+      // Order 017 §3-1: with stages still unbuilt what ended was the
+      // contract, not the house, and the title is the first thing to say so.
+      const cancelled = wasCancelled(state);
+      setText(title, cancelled ? words.cancelled : words.title);
 
       setText(forced, words.forced);
       toggleClass(forced, 'is-hidden', !wasForcedHandover(state));
 
       setText(contract.label, words.contract);
       setText(contract.value, money(state.contract));
+      setText(unbuilt, cancelled ? words.unbuilt(money(unbuiltTotal(state))) : '');
+      toggleClass(unbuilt, 'is-hidden', !cancelled);
       setText(received.label, words.received);
       setText(received.value, money(state.received));
 

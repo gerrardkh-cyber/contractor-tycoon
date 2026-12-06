@@ -371,6 +371,9 @@ export const strings = {
       cash: 'Cash',
       received: 'Paid to date',
       held: 'Held',
+      /** Order 017 §1-6: what the people on site are owed, and by when. */
+      owed: (amount: string, time: string) => `Subcontractor ${amount} unpaid · due in ${time}`,
+      owedLate: (amount: string) => `Subcontractor ${amount} unpaid · past its date`,
     },
     trust: 'Client trust',
     tray: {
@@ -389,10 +392,10 @@ export const strings = {
       noCash: 'Not enough cash',
       appealSpent: 'Already explained',
     },
-    /** Order 016 §1: the site has run out of money and stopped. */
+    /** Order 017 §1-5: the subcontractor was not paid and has downed tools. */
     stall: {
-      stopped: 'Out of cash — work stopped',
-      note: 'The claims are held and the construction cost is short. Clear the approvals tray and the work starts again.',
+      stopped: 'Subcontractor stopped work',
+      note: 'The claims are held and the subcontractor went unpaid, so it has stopped work. Clear the approvals tray and it starts again.',
     },
     /** Order 015 §1-2 and §3-4: the completion date, and the cost of missing it. */
     completion: {
@@ -406,11 +409,15 @@ export const strings = {
       title: 'Final account',
       /** Order 016 §2-2: the client did not wait to be handed the house. */
       forced: 'Closed out by the client',
+      /** Order 017 §3-1: the fee capped out with the house unfinished. */
+      cancelled: 'Contract terminated by the client',
+      /** What the stages that were never built would have been claimed for. */
+      unbuilt: (amount: string) => `not built −${amount}`,
       contract: 'Contract',
       received: 'Collected',
       cut: 'Signed away',
       late: 'Late fee',
-      build: 'Construction cost',
+      build: 'Subcontractors',
       fix: 'Corrections',
       defects: 'Defect claims',
       profit: 'Profit',

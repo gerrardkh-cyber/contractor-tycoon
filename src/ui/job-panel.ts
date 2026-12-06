@@ -21,6 +21,8 @@ import {
   isStalled,
   lateFee,
   overrunSec,
+  owedDueInSec,
+  owedTotal,
   retentionShare,
   showsFirstCardNote,
   showsStallNote,
@@ -37,7 +39,7 @@ export interface Panel {
   reject(uid: number): void;
 }
 
-/** Order 016 §1-1: what the sign over the picture says, or nothing. */
+/** Order 017 §1-5: what the sign over the picture says, or nothing. */
 export function stallSign(state: JobState): string | null {
   return isStalled(state) ? strings.job.stall.stopped : null;
 }
@@ -67,7 +69,15 @@ export function createPanel(handlers: PanelHandlers): Panel {
   const cash = figure();
   const received = figure('is-good');
   const held = figure('is-warn');
-  const money_ = el('div', { class: 'job-money' }, [cash.node, received.node, held.node]);
+  // Order 017 §1-6: under the three figures, what the people on site are
+  // owed and how long there is to find it. Its place is kept whether or not
+  // anything is owed, so it never appears and shoves the panel down (order
+  // 015 §1-2 asks that of every line down here).
+  const owed = el('p', { class: 'job-owed' });
+  const money_ = el('div', { class: 'job-money' }, [
+    el('div', { class: 'job-money-figures' }, [cash.node, received.node, held.node]),
+    owed,
+  ]);
 
   // Where the build is, and what the client thinks of us. Order 014 §3-2, §8.
   const stageCountNode = el('span', { class: 'iso-count' });
@@ -140,6 +150,22 @@ export function createPanel(handlers: PanelHandlers): Panel {
       setText(held.label, words.money.held);
       setText(held.value, money(heldTotal(state)));
 
+      // Order 017 §1-6. Past its date the line says so rather than counting
+      // into the negative, because by then the sign over the picture and the
+      // one line of guidance are both saying what to do about it.
+      const owedNow = owedTotal(state);
+      const owedIn = owedDueInSec(state);
+      if (owedNow > 0) {
+        setText(
+          owed,
+          owedIn !== null && owedIn > 0
+            ? words.money.owed(money(owedNow), duration(owedIn))
+            : words.money.owedLate(money(owedNow)),
+        );
+      }
+      toggleClass(owed, 'is-hidden', owedNow <= 0);
+      toggleClass(owed, 'is-urgent', owedNow > 0 && owedIn !== null && owedIn <= 0);
+
       const stageName_ = strings.iso.stages[stageIdOf(state)];
       setText(stageCountNode, strings.iso.stageCount(state.stage + 1, stageCount()));
       setText(stageName, state.phase === 'offered' ? words.offer.jobNo(state.jobNo) : stageName_);
@@ -170,8 +196,8 @@ export function createPanel(handlers: PanelHandlers): Panel {
       toggleClass(deadline, 'is-urgent', over <= 0 && deadlineLeftRatio(state) <= theme.motion.deadlineWarnRatio);
 
       // The one line of teaching the panel has room for. Two things ask for
-      // it: order 014 §3-5, the first card a player ever sees, and order 016
-      // §1-5, the first time the site ever runs out of money. The second is
+      // it: order 014 §3-5, the first card a player ever sees, and order 017
+      // §1-6, the first time the site is ever left standing. The second is
       // the more urgent, because the player is being asked to do something
       // about it. Either way it is a whole line, so it waits for the hand to
       // come off the screen (order 015 §1-1).

@@ -114,9 +114,19 @@ button{font:inherit;color:inherit}
 /* Three figures across the top: what is in hand, what has arrived, and what
    the client is sitting on. The third is the one the game is about. */
 .job-money{
-  display:grid;grid-template-columns:repeat(3,1fr);gap:${s.gapSmall}px;
+  display:flex;flex-direction:column;gap:${j.owedGap}px;
   padding-bottom:${s.gapSmall}px;border-bottom:${s.hairline}px solid ${c.border};
 }
+.job-money-figures{display:grid;grid-template-columns:repeat(3,1fr);gap:${s.gapSmall}px}
+/* Order 017 §1-6: what the people on site are owed, and by when. */
+.job-owed{
+  margin:0;min-height:${j.owedMinHeight}px;
+  font-size:${j.owedSize};color:${c.textDim};
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.job-owed.is-hidden{visibility:hidden}
+.job-owed.is-urgent{color:${c.bad};font-weight:600}
 .job-figure{display:flex;flex-direction:column;gap:${j.figureGap}px;min-width:0}
 .job-figure-label{
   font-size:${j.figureLabelSize};color:${c.textDim};
@@ -354,6 +364,14 @@ button.job-account-open:disabled .job-chevron{opacity:0}
   background:${c.scrim};border:${s.hairline}px solid ${c.bad};
   font-size:${j.forcedTextSize};font-weight:700;letter-spacing:.04em;color:${c.bad};
 }
+
+/* Order 017 §3-1: what was never built, beside the contract it was part of. */
+.job-account-note{
+  margin-left:auto;margin-right:${s.gapSmall}px;
+  font-size:${j.accountNoteSize};color:${c.bad};
+  font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.job-account-note.is-hidden{display:none}
 
 /* Order 015 §2-4: the worst of it, straight above the profit. */
 .job-worst{

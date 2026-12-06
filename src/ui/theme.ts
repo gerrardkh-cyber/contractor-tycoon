@@ -333,6 +333,14 @@ const job = {
   figureValueSize: '16px',
   figureGap: 4,
 
+  /**
+   * Order 017 §1-6: the subcontractor line under the money row. Its height is
+   * held whether or not anything is owed, so the panel below it never moves.
+   */
+  owedSize: '11px',
+  owedMinHeight: 14,
+  owedGap: 6,
+
   rowGap: 10,
   sectionTitleSize: '12px',
   /** Two cards' worth: below this the tray pushes the site band up instead. */
@@ -418,6 +426,9 @@ const job = {
 
   /** Order 016 §3-2: the line that says what trust did to the price. */
   offerTrustSize: '13px',
+
+  /** Order 017 §3-1: what was never built, beside the contract it was part of. */
+  accountNoteSize: '11px',
 
   /** Order 015 §2-2: the cause list each figure opens into. */
   causeIndent: 11,

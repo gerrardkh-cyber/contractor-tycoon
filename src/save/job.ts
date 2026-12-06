@@ -9,12 +9,14 @@ import { advance, createCompany, createRng, rules, type JobState, type Rng } fro
 
 export const JOB_SAVE_KEY = 'contractor-tycoon:job';
 /**
- * Order 016 added fields a 015 save does not carry - whether the stage in hand
- * has been paid for, and whether the client closed the job out itself - and a
- * state without them would read as a paid-up site that is nothing of the kind.
- * So the version goes up and a 015 save is refused: the company starts again.
+ * Order 017 took out the field 016 had added - whether the stage in hand was
+ * paid for - and put in the two the money now runs on: what the subcontractors
+ * are owed, and whether they have stopped work. A 016 save has neither, so
+ * reading one would give a site that owes nobody anything for work it has
+ * already had done. The version goes up and a 016 save is refused: the company
+ * starts again.
  */
-export const JOB_SAVE_VERSION = 3;
+export const JOB_SAVE_VERSION = 4;
 
 export interface JobSaveData {
   version: number;

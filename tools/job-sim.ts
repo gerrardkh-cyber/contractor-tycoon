@@ -1,4 +1,4 @@
-// Orders 015 §3-6 and 016 §5: the balance pass, measured.
+// Orders 015 §3-6, 016 §5 and 017 §1-9 and §2: the balance pass, measured.
 //
 // Five ways of playing, each the whole of one habit, run against the same
 // src/site the game runs on with the same seeded roll - so a figure in these
@@ -16,7 +16,13 @@
 //      how often the client closed the job out itself, and how often the
 //      company was left without a penny.
 //
-//     npx vite-node tools/job-sim.ts [runsA] [runsB]
+//   C. the floor, 5 jobs, 100 seeds, from less than one stage cost in hand.
+//      Order 017 §1-9: under 016 this was where a company got stuck for good,
+//      because a stage had to be paid for before it could start. The column
+//      that matters is the last one - how often a company is still down there
+//      after five jobs - and §1-9 wants accept-only inside one in ten.
+//
+//     npx vite-node tools/job-sim.ts [runsA] [runsB] [runsC]
 
 import {
   act,
@@ -28,11 +34,14 @@ import {
   defectWindowSec,
   lateFee,
   nextJob,
+  owedTotal,
   profit,
   rules,
+  stageCost,
   stageCount,
   stageSecOf,
   startJob,
+  wasCancelled,
   type Card,
   type JobState,
   type Rng,
@@ -100,6 +109,10 @@ interface JobResult {
   stalledSec: number;
   /** Order 016 §2: the client drew the account up itself. */
   forced: boolean;
+  /** Order 017 §3-1: and with stages unbuilt, what it ended was the contract. */
+  cancelled: boolean;
+  /** Order 017 §1: owed to the subcontractors and unmet at settlement. */
+  unpaid: number;
 }
 
 /** Plays one job to its settlement and reports what it was worth. */
@@ -161,6 +174,8 @@ function playJob(offered: JobState, style: Style, rng: Rng): { state: JobState; 
       stalls: state.stallCount,
       stalledSec: state.stalledSec,
       forced: state.forcedHandover,
+      cancelled: wasCancelled(state),
+      unpaid: owedTotal(state),
     },
   };
 }
@@ -201,7 +216,9 @@ function table(columns: [string, number][], rows: string[][]): void {
 
 const runsA = Number(process.argv[2] ?? 200);
 const runsB = Number(process.argv[3] ?? 100);
+const runsC = Number(process.argv[4] ?? 100);
 const JOBS_B = 10;
+const JOBS_C = 5;
 
 console.log(
   `contract ${money(rules.job.contract)}`
@@ -209,7 +226,11 @@ console.log(
   + ` (${(rules.job.buildCostShare * 100).toFixed(0)}%)`
   + ` · margin before objections ${pct(1 - rules.job.buildCostShare)}`
   + ` · defect ${(rules.defects.chance * 100).toFixed(0)}% x${rules.defects.costMultiple}`
-  + ` · trust ${rules.trust.appealFail} on a lost appeal, +${rules.trust.completedInTime} on handover`,
+  + ` · trust ${rules.trust.appealFail} on a lost appeal, +${rules.trust.completedInTime} on handover`
+  + `\nsubcontractor paid ${rules.time.firstJob.paySec}s after a stage on the first job,`
+  + ` ${rules.time.laterJobs.paySec / 3600}h after on the rest`
+  + ` · one stage ${money(stageCost(rules.job.contract))}`
+  + ` · contract +10% from trust ${(rules.trust.contractByTrust[1]?.maxTrust ?? 0) + 1}`,
 );
 
 // --- A. one job, measured on the second -------------------------------------
@@ -273,6 +294,7 @@ const columnsB: [string, number][] = [
   ['cash after 10', 14],
   ['contract', 10],
   ['trust after', 12],
+  ['+10% at job', 12],
   ['stalls/run', 11],
   ['stalled', 10],
   ['forced', 8],
@@ -296,8 +318,14 @@ for (const style of STYLES) {
   const contracts: number[] = [];
   const stallsPerRun: number[] = [];
   const stalledPerRun: number[] = [];
+  // Order 017 §2: which job the client first offers a tenth more for, or
+  // nothing at all if the trust never got there inside ten.
+  const rewardAt: number[] = [];
+  let neverRewarded = 0;
   let forcedJobs = 0;
+  let cancelledJobs = 0;
   let jobsPlayed = 0;
+  let unpaidJobs = 0;
   let brokeRuns = 0;
 
   for (let run = 0; run < runsB; run += 1) {
@@ -307,11 +335,15 @@ for (const style of STYLES) {
     let broke = false;
     let stalls = 0;
     let stalled = 0;
+    let firstReward = 0;
     for (let jobNo = 1; jobNo <= JOBS_B; jobNo += 1) {
+      if (firstReward === 0 && offered.contract > rules.job.contract) firstReward = jobNo;
       const played = playJob(offered, style.id, rng);
       if (played.result.brokeFlat) broke = true;
       jobsPlayed += 1;
       if (played.result.forced) forcedJobs += 1;
+      if (played.result.cancelled) cancelledJobs += 1;
+      if (played.result.unpaid > 0) unpaidJobs += 1;
       stalls += played.result.stalls;
       stalled += played.result.stalledSec;
       contracts.push(played.result.contract);
@@ -328,6 +360,8 @@ for (const style of STYLES) {
     runMeans.push(mean(mine));
     stallsPerRun.push(stalls);
     stalledPerRun.push(stalled);
+    if (firstReward > 0) rewardAt.push(firstReward);
+    else neverRewarded += 1;
     if (broke) brokeRuns += 1;
   }
 
@@ -340,13 +374,70 @@ for (const style of STYLES) {
     money(mean(finalCash)),
     money(mean(contracts)),
     mean(finalTrust).toFixed(0),
+    rewardAt.length === 0
+      ? 'never'
+      : `${mean(rewardAt).toFixed(1)}${neverRewarded > 0 ? ` (${neverRewarded}% never)` : ''}`,
     mean(stallsPerRun).toFixed(2),
     spell(mean(stalledPerRun)),
-    `${Math.round((forcedJobs / Math.max(jobsPlayed, 1)) * 100)}%`,
+    `${Math.round((forcedJobs / Math.max(jobsPlayed, 1)) * 100)}%`
+      + (cancelledJobs > 0 ? ` +${Math.round((cancelledJobs / Math.max(jobsPlayed, 1)) * 100)}%c` : ''),
     `${Math.round((brokeRuns / runsB) * 100)}%`,
   ]);
+  if (unpaidJobs > 0) {
+    console.log(
+      `  (${style.label}: ${unpaidJobs} of ${jobsPlayed} jobs settled with a`
+      + ' subcontractor still unpaid)',
+    );
+  }
 }
 table(columnsB, rowsB);
+console.log(
+  '\nforced: the client ended the job at the fee cap. "+Nc" of those were'
+  + ' terminations rather than handovers (order 017 §3-1).',
+);
+
+// --- C. the floor -----------------------------------------------------------
+
+console.log(
+  `\nC. the floor: ${JOBS_C} jobs from less than one stage cost, ${runsC} seeds`
+  + ` (order 017 §1-9; recovered means holding one stage cost or more at the end)\n`,
+);
+
+const columnsC: [string, number][] = [
+  ['way of playing', 20],
+  ['start cash', 12],
+  ['cash after 5', 14],
+  ['median', 12],
+  ['still down', 12],
+];
+
+const rowsC: string[][] = [];
+for (const style of STYLES) {
+  for (const startCash of [0, stageCost(rules.job.contract) - 1]) {
+    const ends: number[] = [];
+    let down = 0;
+    for (let run = 0; run < runsC; run += 1) {
+      const rng = createRng(200000 + run);
+      // A second job, so the slow clock and the four-hour payment date are in
+      // force: the first job's two minutes is the tutorial, not the game.
+      let offered = nextJob({ ...createCompany(), phase: 'settled', cash: startCash });
+      for (let jobNo = 1; jobNo <= JOBS_C; jobNo += 1) {
+        offered = nextJob(playJob(offered, style.id, rng).state);
+      }
+      ends.push(offered.cash);
+      if (offered.cash < stageCost(offered.contract)) down += 1;
+    }
+    const sorted = [...ends].sort((a, b) => a - b);
+    rowsC.push([
+      style.label,
+      money(startCash),
+      money(mean(ends)),
+      money(sorted[Math.floor(sorted.length / 2)] ?? 0),
+      `${Math.round((down / runsC) * 100)}%`,
+    ]);
+  }
+}
+table(columnsC, rowsC);
 
 console.log(
   '\nTargets (order 015 §3-6): played well +15~20% · fix everything +10~15%'
